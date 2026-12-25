@@ -19,7 +19,7 @@ import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -36,7 +36,7 @@ import { estimateCost } from "../lib/cost.js";
 import { WORKLOADS, pickBackend } from "../lib/recommendations.js";
 import { searchBrain, explain } from "../lib/brain.js";
 import { newTraceId } from "../lib/observability.js";
-import { PutBucketLifecycleConfigurationCommand } from "@aws-sdk/client-s3";
+import { setAbortRule } from "../lib/lifecycle.js";
 
 // A tool result: a JSON text block (+ structuredContent so MCP clients get a typed payload). On failure
 // we set isError so the agent sees the failure rather than a silent empty result.
@@ -157,23 +157,16 @@ export function buildServer(): McpServer {
   server.registerTool(
     "set_lifecycle",
     {
-      description: "Set the abort-incomplete-multipart-uploads lifecycle rule on a bucket (the #1 invisible-bill defense — O-17/S11).",
+      description:
+        "Set the abort-incomplete-multipart-uploads lifecycle rule on a bucket (the #1 invisible-bill defense — O-17/S11). Reads the bucket's current lifecycle rules first and keeps every other rule; if it cannot read them, it fails and changes nothing.",
       inputSchema: { bucket: z.string(), abortAfterDays: z.number().int().positive().optional() },
     },
     async ({ bucket, abortAfterDays }): Promise<ToolResult> => {
       try {
         const target = resolveTarget();
         const days = abortAfterDays ?? 7;
-        const rule = {
-          ID: "shelf-abort-incomplete-multipart",
-          Status: "Enabled" as const,
-          Filter: { Prefix: "" },
-          AbortIncompleteMultipartUpload: { DaysAfterInitiation: days },
-        };
-        await target.client.send(
-          new PutBucketLifecycleConfigurationCommand({ Bucket: bucket, LifecycleConfiguration: { Rules: [rule] } }),
-        );
-        return ok({ ok: true, bucket, abortAfterDays: days, backend: target.backend, rule });
+        const applied = await setAbortRule(target, bucket, days);
+        return ok({ ok: true, bucket, abortAfterDays: days, backend: target.backend, ...applied });
       } catch (e) {
         return err(e instanceof Error ? e.message : String(e));
       }
@@ -266,26 +259,39 @@ export function buildServer(): McpServer {
   return server;
 }
 
+/** Answer one HTTP request. The SDK refuses to reuse a stateless transport, so each request gets its own pair. */
+async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const server = buildServer();
+  // Stateless: no session id generator (MCP spec 2025-11-25) — any agent POSTs a JSON-RPC request.
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+  res.on("close", () => void server.close()); // closes the transport too
+  await server.connect(transport);
+  await transport.handleRequest(req, res);
+}
+
+/** Build the Streamable-HTTP server (not yet listening). */
+export function buildHttpServer(): Server {
+  return createServer((req, res) => {
+    handleHttp(req, res).catch((e: unknown) => {
+      process.stderr.write(`shelf MCP request failed: ${e instanceof Error ? e.message : String(e)}\n`);
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
+  });
+}
+
 /** Start over stdio (default) or Streamable-HTTP (SHELF_MCP_HTTP set). */
 async function main(): Promise<void> {
-  const server = buildServer();
-
   if (process.env.SHELF_MCP_HTTP) {
     const port = Number(process.env.SHELF_MCP_PORT ?? 8790);
-    // Stateless: no session id generator (MCP spec 2025-11-25) — any agent POSTs a JSON-RPC request.
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-    await server.connect(transport);
-    const http = createServer((req, res) => {
-      void transport.handleRequest(req, res);
-    });
-    http.listen(port, "127.0.0.1", () => {
+    buildHttpServer().listen(port, "127.0.0.1", () => {
       process.stderr.write(`shelf MCP (Streamable-HTTP) listening on http://127.0.0.1:${port}/mcp  trace=${newTraceId()}\n`);
     });
     return;
   }
 
   const transport = new StdioServerTransport();
-  await server.connect(transport);
+  await buildServer().connect(transport);
   process.stderr.write("shelf MCP (stdio) ready\n");
 }
 

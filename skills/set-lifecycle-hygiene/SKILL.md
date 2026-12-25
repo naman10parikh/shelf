@@ -23,6 +23,9 @@ orphaned-multipart cost).
 1. **Set the abort rule on day one.** `shelf lifecycle set --bucket B --abort-after-days 7` issues a
    `PutBucketLifecycleConfiguration` with `AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 }`.
    Do this when the bucket is created — not after a surprise bill (O-17/P-24).
+   The command reads the bucket's current rules first and keeps every other rule. If it cannot read them, it fails
+   and changes nothing, so the key needs permission to read lifecycle rules as well as to write them. Do not change
+   the same bucket's rules from another tool at the same moment: the last write wins.
 2. **Hunt existing orphans.** `shelf lifecycle orphans --bucket B` shells `rclone backend
    list-multipart-uploads <remote>:` to surface started-but-never-finished uploads that `ListObjects`
    hides; abort them (`AbortMultipartUpload`) to stop the bleed (S11/P-24).

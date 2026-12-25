@@ -29,7 +29,7 @@
     "prepare": "tsc -p tsconfig.json",
     "dev": "tsc -p tsconfig.json --watch",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run --passWithNoTests --exclude \".claude/**\"",
     "test:acceptance": "vitest run eval/acceptance/form1-minio.test.ts",
     "eval": "node dist/index.js eval",
     "sandbox": "node sandbox/boot.mjs",

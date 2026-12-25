@@ -19,6 +19,47 @@ CLIs/SDKs/MCP, never a web dashboard. "It's just `putObject`" is a warning sign,
 A senior storage/platform engineer paged at 2am by a viral-file egress bill and a stored-XSS CVE in the
 same week. Opinionated, defense-in-depth, allergic to anyone who calls file upload trivial.
 
+## Develop and test
+
+```bash
+pnpm install && pnpm build      # compiles src/ to dist/ (dist/ is not committed; `prepare` builds it on a git install)
+pnpm test                       # after `pnpm build`, every time you change src/: the acceptance tests run dist/, so an old build tests old code
+pnpm eval                       # after `pnpm build`: L1 structural, L2 14 golden tasks (6 must pass 3 times), L3 judge check
+node scripts/mcp-smoke.mjs      # after `pnpm build`, from the repo root: lists the nine MCP tools, prints `C1 SMOKE: PASS`; not in CI
+pnpm rsi                        # the deterministic improvement loop: drift-watch, evals, a proposal (never a commit)
+S3_ENDPOINT=http://localhost:9000 pnpm test:acceptance   # the full round-trip against a local MinIO
+```
+
+On every pull request, CI runs `pnpm test`, the MinIO round-trip (the merge gate), and eval levels 1 and 2. Only the
+six golden tasks marked `ciBlocking` (GT-1, 2, 3, 4, 6, 13) can fail level 2, and level 3 does not run in CI. A
+change that lowers an eval score must not merge, so run `pnpm eval` yourself and read every golden task line: a
+failed non-blocking task still ends in a pass. A lesson goes in the file that owns the topic, or else in
+`memory/LEARNINGS.md`.
+
+## What NOT to do (hard refusals — `brain/OPINIONS.md`)
+
+- **No SVG from untrusted users** — refuse or rasterize-in-sandbox-and-discard. SVG is an XML *document*
+  (XSS + SSRF), not an image (`O-10`, `S5`, `P-09`).
+- **No `ACL:'public-read'` / object ACLs** — throws `AccessControlListNotSupported` now; use bucket-policy
+  / CDN (`O-16`, `S17`, `P-13`).
+- **Never size a file-serving bill from GB stored** — always egress-first (`O-01`, `S1`/`S2`).
+- **Never trust client Content-Type / extension / filename** — magic-byte validate + random keys
+  (`O-02`, `S4`, `P-07`).
+- **Never promise certified WORM on R2** — route to S3/B2 compliance mode (`S16`, `P-30`).
+- **Never `/*`-invalidate the CDN on a deploy** — change the URL (`O-20`, `S12`, `P-32`).
+- **Never hand-roll multipart or use `new Map()` for upload state on serverless** (`O-25`, `P-40`).
+
+## Where the harness is
+
+`.claude/` holds the harness for working on this repository. `.claude/rules/core.md` loads in every chat; the other
+rules load only for matching files. `.claude/skills/` and `.claude/agents/` load on demand, and
+`.claude/settings.json` wires the hooks. The `skills/` and `hooks/` folders in the root are shelf's own product.
+The old harness is in `archive/2026-12-25-lean-harness/`.
+
+Smaller models: read the four files in `.claude/rules/steps/` before you start; they are not loaded for you. To load
+them in every new chat, delete the whole `claudeMdExcludes` block in `.claude/settings.json` (three lines, and the
+comma before it), and keep that edit out of your commit.
+
 ## What it is made of (harness components)
 
 `identity/` (SOUL/BRAND/HEARTBEAT/MEMORY — the self) · `memory/MEMORY.md` + `brain/` (the queryable
@@ -51,7 +92,7 @@ output. Every command traces to a brain node.
 | `shelf upload <file> --bucket --key [--max-bytes] [--json]` | The bar: validate → presign POST → upload → HEAD re-validate size/integrity. Random key if `--key` omitted (`O-02`/`O-03`). |
 | `shelf get <key> --bucket [--out] [--json]` | Fetch via signed URL (the round-trip's read side). |
 | `shelf validate <file> [--allow --max-bytes --max-pixels --max-ratio] [--json]` | Magic-byte sniff + resource-consumption caps; refuses SVG-from-untrusted (`O-10`/`O-13`/`S15`). |
-| `shelf lifecycle set --bucket [--abort-after-days 7] [--json]` | Set the abort-incomplete-multipart day-one rule (`O-17`/`S11`). |
+| `shelf lifecycle set --bucket [--abort-after-days 7] [--json]` | Set the abort-incomplete-multipart day-one rule (`O-17`/`S11`). It reads the bucket's current rules first and keeps every other rule; if it cannot read them, it fails and changes nothing. |
 | `shelf lifecycle orphans --bucket [--json]` | Find orphaned multiparts via rclone (the invisible bill; `P-24`). |
 | `shelf cost estimate --egress-gb --storage-gb [--provider r2\|s3] [--json]` | Egress-first bill estimate + the R2-vs-S3 flip-math (`O-01`/`O-28`). |
 | `shelf backend pick --workload <hot-public\|write-heavy\|cold\|event-driven\|compliance> [--json]` | Per-workload recommendation + the flip-condition (`O-05`/`O-06`/`S3`). |
@@ -61,7 +102,7 @@ output. Every command traces to a brain node.
 | `shelf cors check --bucket [--json]` | Test the OPTIONS preflight (R2 has no default CORS — `O-22`/`S9`). |
 | `shelf brain <query> [--json]` | BM25 over `brain/` (the queryable expertise layer). |
 | `shelf explain <S-id\|P-id\|O-id\|topic>` | Explain a named scenario/pitfall/opinion (the teaching surface). |
-| `shelf eval [--level 1\|2\|3]` | Run the eval pyramid (L1 structural / L2 golden / L3 judge). |
+| `shelf eval [--level 1\|2\|3]` | Run the eval pyramid (L1 structural / L2 golden / L3 judge). Works only in a clone of this repository, not through `npx`. |
 
 ## The MCP — shelf's OWN server
 
@@ -71,10 +112,14 @@ shelf ships its own MCP server (not the inherited template, not merely consuming
 (`cloudflare/mcp-server-cloudflare`) as a lens on the R2 default (env-refs only, no literal keys; it lives in
 `.mcp.dev.json` because it needs a token). shelf's own `presign_upload` uses the AWS-SDK-v3 presigner
 (`region:"auto"` + the R2 endpoint), so the upload bar never depends on the R2 MCP minting URLs.
+`set_lifecycle` keeps every other lifecycle rule on the bucket, the same as `shelf lifecycle set`. Both need permission
+to read the bucket's lifecycle rules as well as to write them.
 
 Start it over stdio, straight from GitHub, in any MCP client:
 `npx -y -p github:naman10parikh/shelf shelf-mcp`. The root `.mcp.json` does exactly this. The command line works
-the same way: `npx -y -p github:naman10parikh/shelf shelf --help`. Most tools run offline at no cost; the live
+the same way: `npx -y -p github:naman10parikh/shelf shelf --help`. From a clone, after
+`pnpm build`, `SHELF_MCP_HTTP=1 node dist/mcp/server.js` serves the same tools at `http://127.0.0.1:8790/mcp`
+(`SHELF_MCP_PORT` changes the port). It has no sign-in, so keep it on your own machine. Most tools run offline at no cost; the live
 round-trip tools read `S3_ENDPOINT` (any S3-compatible target, MinIO included) or `R2_ACCOUNT_ID`,
 `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` from the environment.
 
@@ -109,22 +154,10 @@ The "if it touches the web, wire a browser tool" clause does not bind shelf. (sh
 upload-client choice — Uppy / the merged `@uppy/aws-s3` plugin — but that is the product's UI, not shelf
 driving a browser.)
 
-## What NOT to do (hard refusals — `brain/OPINIONS.md`)
-
-- **No SVG from untrusted users** — refuse or rasterize-in-sandbox-and-discard. SVG is an XML *document*
-  (XSS + SSRF), not an image (`O-10`, `S5`, `P-09`).
-- **No `ACL:'public-read'` / object ACLs** — throws `AccessControlListNotSupported` now; use bucket-policy
-  / CDN (`O-16`, `S17`, `P-13`).
-- **Never size a file-serving bill from GB stored** — always egress-first (`O-01`, `S1`/`S2`).
-- **Never trust client Content-Type / extension / filename** — magic-byte validate + random keys
-  (`O-02`, `S4`, `P-07`).
-- **Never promise certified WORM on R2** — route to S3/B2 compliance mode (`S16`, `P-30`).
-- **Never `/*`-invalidate the CDN on a deploy** — change the URL (`O-20`, `S12`, `P-32`).
-- **Never hand-roll multipart or use `new Map()` for upload state on serverless** (`O-25`, `P-40`).
-
 ## The expertise brain (search via `shelf brain <query>`)
 
-Six Wave-R artifacts in `brain/`. Node-ID prefixes: `JTBD-*` jobs · `S*` scenarios · `P-*` pitfalls ·
+Six Wave-R artifacts in `brain/`. Node-ID prefixes: `JTBD-*` jobs (`shelf explain JTBD-3` does not look
+up the ID; open the heading `JTBD 3` in `brain/EXPERTISE-MAP.md`) · `S*` scenarios · `P-*` pitfalls ·
 `O-*` opinions · `Dispute *` open debates · `V-*` drift-watch entries.
 
 - `brain/EXPERTISE-MAP.md` — the 13 jobs-to-be-done.
@@ -134,19 +167,7 @@ Six Wave-R artifacts in `brain/`. Node-ID prefixes: `JTBD-*` jobs · `S*` scenar
 - `brain/GAPS-AND-DISPUTES.md` — open debates + the drift-watch list.
 - `brain/TOOL-MATRIX.md` — default-vs-alt tool roster + the `V-*` drift entries + §9 secrets.
 
-## Develop and test
-
-```bash
-pnpm install && pnpm build      # compiles src/ to dist/ (dist/ is not committed; `prepare` builds it on a git install)
-pnpm test                       # vitest: structural checks, the dispatch order, the acceptance rejects
-pnpm eval                       # the eval pyramid: L1 structural, L2 14 golden tasks (pass^3), L3 calibrated judge
-pnpm rsi                        # the deterministic improvement loop: drift-watch, evals, a proposal (never a commit)
-S3_ENDPOINT=http://localhost:9000 pnpm test:acceptance   # the full round-trip against a local MinIO
-```
-
-CI runs the tests and the eval pyramid on every push, plus the MinIO round-trip as the merge gate. A change that
-lowers an eval score does not merge. Lessons become rules in `memory/LEARNINGS.md`.
-
 ## Commit convention
 
-`feat(skill):` · `feat(employee):` · `feat(company):` — so git snap-back works at all 3 granularities.
+Start the subject with `feat:`, `fix:`, `docs:` or `chore:`, with an optional scope such as `fix(mcp):`. Say what
+changed in plain words, one change per commit, so any commit can be reverted alone.

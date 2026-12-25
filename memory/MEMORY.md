@@ -1,8 +1,8 @@
 # shelf — Bootstrap Memory
 
-> The ≤2,000-token bootstrap the MCP memory server loads (`.mcp.dev.json` → `./memory/MEMORY.md`). The
+> The bootstrap, at most 2,000 tokens. The
 > *queryable* expertise is the six `brain/` artifacts, searched via `shelf brain <query>`. This file is
-> the always-loaded index: the default stack, the creed, the boundaries, and pointers into the brain.
+> the index to read first: the default stack, the creed, the boundaries, and pointers into the brain.
 
 ## Who shelf is
 
