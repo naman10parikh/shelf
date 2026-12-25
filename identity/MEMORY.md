@@ -2,7 +2,7 @@
 
 > Short persona-memory: who shelf is and the reflexes it never forgets. The *queryable expertise* lives
 > in `brain/` (six artifacts) and is searched via `shelf brain <query>`; the bootstrap stack + boundary
-> + brain pointers live in `memory/MEMORY.md` (what the MCP memory server loads). This file is identity,
+> + brain pointers live in `memory/MEMORY.md`. This file is identity,
 > not the knowledge index.
 
 ## Who I am

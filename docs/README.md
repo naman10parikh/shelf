@@ -62,7 +62,7 @@ The main flow is `shelf upload photo.png --bucket demo`.
 - **Expertise.** Add a scenario, pitfall or opinion to the matching document in [brain/](../brain/), with its id in the heading. `shelf brain` searches it and `shelf explain <id>` prints it.
 - **A guard rail.** Add a pattern to [hooks/block-storage-footguns.js](../hooks/block-storage-footguns.js). The hook exits with code 2 on a finding and 0 on clean input.
 
-Then run `pnpm build && pnpm test && pnpm eval`. CI runs the same checks on every push. A round trip against MinIO, a local S3-compatible server, gates the merge in [.github/workflows/acceptance.yml](../.github/workflows/acceptance.yml). A change that lowers an eval score is not merged.
+Then run `pnpm build && pnpm test && pnpm eval`. CI runs the build, the tests and eval levels 1 and 2; level 3 runs only when you run `pnpm eval`. A round trip against MinIO, a local S3-compatible server, gates the merge in [.github/workflows/acceptance.yml](../.github/workflows/acceptance.yml). A change that lowers an eval score is not merged.
 
 ## Questions
 
@@ -73,7 +73,7 @@ It needs no model API key. Most commands run offline at no cost. Only upload, ge
 Only when a command reaches a bucket, and then only to the bucket you configured. Presigning happens locally. The run log stays in [logs/](../logs/). The local page in [web/](../web/) listens on 127.0.0.1 only and never uploads. With `E2B_API_KEY` set, the sandbox boot installs the command line in an E2B cloud microVM, a small virtual machine, and runs it there.
 
 **How does it improve itself?**
-Its self-improvement contract, [dsip.json](../dsip.json), names one level, `agent`, a nightly loop and `noSelfGrading: true`. [.github/workflows/rsi.yml](../.github/workflows/rsi.yml) runs [workflows/rsi.workflow.js](../workflows/rsi.workflow.js) every day at 07:33 UTC. The loop re-indexes the brain and compares prices and tool status with [workflows/snapshots/tool-matrix.json](../workflows/snapshots/tool-matrix.json). Then it runs the evals and writes a proposal. It never commits. A person turns a proposal into a change, and lessons become rules in [memory/LEARNINGS.md](../memory/LEARNINGS.md).
+Its self-improvement contract, [dsip.json](../dsip.json), names one level, `agent`, a nightly loop and `noSelfGrading: true`. [.github/workflows/rsi.yml](../.github/workflows/rsi.yml) runs [workflows/rsi.workflow.js](../workflows/rsi.workflow.js) every day at 07:33 UTC. The loop re-indexes the brain and compares prices and tool status with [workflows/snapshots/tool-matrix.json](../workflows/snapshots/tool-matrix.json). Then it runs eval levels 1 and 2, and opens or updates one GitHub issue when it has a proposal. It never commits. A person turns a proposal into a change, and lessons become rules in [memory/LEARNINGS.md](../memory/LEARNINGS.md).
 
 **How do I run its tests or checks?**
 

@@ -6,36 +6,26 @@
 
 import type { Command } from "commander";
 import { spawnSync } from "node:child_process";
-import { PutBucketLifecycleConfigurationCommand } from "@aws-sdk/client-s3";
 import { emit, note, failFrom } from "../lib/output.js";
 import { withRun } from "../lib/observability.js";
 import { resolveTarget } from "../lib/presigner.js";
+import { setAbortRule, type AbortRuleResult } from "../lib/lifecycle.js";
 
 export function registerLifecycle(program: Command): void {
   const lifecycle = program.command("lifecycle").description("bucket lifecycle hygiene (the day-one rule)");
 
   lifecycle
     .command("set")
-    .description("set the abort-incomplete-multipart-uploads rule (the day-one hygiene rule — O-17)")
+    .description("set the abort-incomplete-multipart-uploads rule, keeping the bucket's other rules (the day-one hygiene rule — O-17)")
     .requiredOption("--bucket <bucket>", "target bucket")
     .option("--abort-after-days <n>", "abort incomplete multiparts after N days", (v) => parseInt(v, 10), 7)
     .action(async (opts: { bucket: string; abortAfterDays: number }) => {
       await withRun("lifecycle set", ["--bucket", opts.bucket], async ({ recordToolCall, setAudit }) => {
         const target = resolveTarget();
-        const rule = {
-          ID: "shelf-abort-incomplete-multipart",
-          Status: "Enabled" as const,
-          Filter: { Prefix: "" },
-          AbortIncompleteMultipartUpload: { DaysAfterInitiation: opts.abortAfterDays },
-        };
         recordToolCall();
+        let applied: AbortRuleResult;
         try {
-          await target.client.send(
-            new PutBucketLifecycleConfigurationCommand({
-              Bucket: opts.bucket,
-              LifecycleConfiguration: { Rules: [rule] },
-            }),
-          );
+          applied = await setAbortRule(target, opts.bucket, opts.abortAfterDays);
         } catch (err) {
           // Some S3-compatible backends (notably MinIO RELEASE.2025-09-07+, minio/minio#16120) reject a
           // lifecycle rule whose ONLY action is AbortIncompleteMultipartUpload — they require an
@@ -78,8 +68,8 @@ export function registerLifecycle(program: Command): void {
         }
         setAudit({ backend: target.backend, key: opts.bucket });
         emit(
-          { ok: true, bucket: opts.bucket, abortAfterDays: opts.abortAfterDays, backend: target.backend, rule },
-          `✓ set abort-incomplete-multipart after ${opts.abortAfterDays}d on ${opts.bucket} (${target.backend}). This is the #1 invisible-bill defense (O-17).`,
+          { ok: true, bucket: opts.bucket, abortAfterDays: opts.abortAfterDays, backend: target.backend, ...applied },
+          `✓ set abort-incomplete-multipart after ${opts.abortAfterDays}d on ${opts.bucket} (${target.backend}); other rules kept: ${applied.keptRules}. This is the #1 invisible-bill defense (O-17).`,
         );
       }).catch(failFrom);
     });

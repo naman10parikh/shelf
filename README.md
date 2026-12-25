@@ -99,19 +99,19 @@ node dist/index.js backend pick --workload write-heavy  # S3: on R2 the write fe
 node dist/index.js brain "presigned put size limit"     # BM25 over the brain: scenario S6, pitfall P-01
 S3_ENDPOINT=http://localhost:9000 node dist/index.js presign upload --bucket demo --key avatars/x.png \
   --max-bytes 5000000 --content-type image/png          # a size-bounded POST policy; signing needs no server
-pnpm test && pnpm eval                                  # 15 tests; eval L1, L2 (14 golden tasks) and L3 pass
+pnpm test && pnpm eval                                  # 19 tests; eval L1, L2 (14 golden tasks) and L3 pass
 ```
 
 Most commands run offline at no cost. The live round-trip (`upload`, `get`, `cors check`, `lifecycle set`) needs a bucket: any S3-compatible endpoint in `S3_ENDPOINT` (a local MinIO works), or `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
 
 ## How it works
 
-- **The upload bar.** `shelf upload` checks the file locally, presigns a POST policy bounded by size and type, uploads straight to the bucket, then re-checks size and integrity with a HEAD request. The key is random unless you pass one. `shelf get` reads it back through a short-lived signed URL. The order of steps lives in `src/dispatch/upload-flow.ts`.
+- **The upload bar.** `shelf upload` checks the file locally, presigns a POST policy bounded by size and type, uploads straight to the bucket, then re-checks size and integrity with a HEAD request. The key is random unless you pass one. `shelf get` reads it back through a short-lived signed URL. These steps live in `src/commands/upload.ts`. `src/dispatch/upload-flow.ts` is a separate five-stage flow that also checks the stored bytes again; today only its tests call it.
 - **One core, three surfaces.** The CLI (`src/commands/`) and the MCP server (`src/mcp/server.ts`, nine tools) share one library in `src/lib/`, and the five skills tell an agent when to call which command, so it gets the same answer however it asks.
 - **The brain.** Six documents in `brain/` hold the expertise: 13 jobs, 20 field scenarios, 42 pitfalls, 28 opinions, the open debates and the tool matrix. `shelf brain` searches them with BM25, and `shelf explain` opens one by its ID.
 - **Guard rails.** A PreToolUse hook blocks four storage footguns in any edit: object ACLs, user filenames in keys, `new Map()` as upload state and a presigned PUT used as a size bound. Every run appends a trace id, its duration and its tool calls to `logs/runs.jsonl`.
-- **Proof on every push.** CI runs the tests and the eval pyramid. A MinIO round-trip gates the merge: no signed URL gives 403, a signed URL gives 200, and an oversize file, a fake PNG and an SVG are refused. A separate job boots an E2B microVM and runs `shelf validate` inside it; without an `E2B_API_KEY` it runs the same checks on the host.
-- **The loop.** Every day a scheduled workflow runs `workflows/rsi.workflow.js`. It re-reads the brain, compares prices and tool versions with a snapshot to catch drift, runs the evals and writes a proposal to its log. It never commits; a person turns a proposal into a change.
+- **Proof on every push.** CI runs the tests and eval levels 1 and 2. A MinIO round-trip gates the merge: no signed URL gives 403, a signed URL gives 200, and an oversize file, a fake PNG and an SVG are refused. A separate job boots an E2B microVM and runs `shelf validate` inside it; without an `E2B_API_KEY` it runs the same checks on the host.
+- **The loop.** Every day a scheduled workflow runs `workflows/rsi.workflow.js`. It re-reads the brain, compares prices and tool versions with a snapshot to catch drift, runs eval levels 1 and 2, and opens or updates one GitHub issue when it has a proposal. It never commits; a person turns a proposal into a change.
 
 <!-- fleet:anatomy:start -->
 ## What it is made of

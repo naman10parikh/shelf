@@ -34,7 +34,7 @@ debates, `V-01..V-18` drift-watch entries.
 - [AGENTS.md](AGENTS.md): how any coding agent uses shelf: the CLI command tree, the MCP tools, the boundaries and the hard refusals.
 - [README.md](README.md): what shelf is, one-step installs for every coding agent, the quick start and the harness grades.
 - [identity/SOUL.md](identity/SOUL.md): who shelf is: the creed, the voice, what it IS, DOES and REFUSES.
-- [CLAUDE.md](CLAUDE.md): Claude Code specifics: the MCP configs, the hook and the sub-agents.
+- [CLAUDE.md](CLAUDE.md): Claude Code specifics: the MCP configs, the hooks and the sub-agents.
 
 ## Skills
 

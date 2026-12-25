@@ -179,10 +179,10 @@
   passes; the Claude path is conditional on the token.
 
 ### Model routing (cross-cutting)
-- **✅ requires:** `scripts/budget-manager.sh` present + `settings.local.json` env routing inherited; any sub-agent
-  shelf spawns uses **explicit** model routing (no bare defaults). (Under D14 the budget is a no-op constraint —
-  always Opus 4.8, max effort — but the mechanism is present.)
-- *Evidence:* `scripts/budget-manager.sh status` runs; shelf's own sub-agent invocations pass an explicit model.
+- **✅ requires:** no model ID in `.claude/settings.json` or in any file in `.claude/agents/`. Claude Code's default
+  model applies and upgrades itself. The alias `opus` in shelf's own two sub-agents is allowed. The old budget tiers
+  are off.
+- *Evidence:* `.claude/settings.json` has no `model` key; no file in `.claude/agents/` names a model ID.
 
 ---
 
