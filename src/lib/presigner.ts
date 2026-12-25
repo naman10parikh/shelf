@@ -147,12 +147,15 @@ export async function presignPost(args: {
   if (args.contentTypePrefix) {
     conditions.push(["starts-with", "$Content-Type", args.contentTypePrefix]);
   }
+  // The SDK signs every form field as an exact match, so only a full type (image/png) may be one. A bare prefix
+  // (image/) stays a starts-with condition, and the client adds the file's real type.
+  const isFullType = /^[^/]+\/./.test(args.contentTypePrefix ?? "");
   const presigned = await createPresignedPost(target.client, {
     Bucket: bucket,
     Key: key,
     Conditions: conditions,
     Expires: ttlSeconds,
-    Fields: args.contentTypePrefix ? { "Content-Type": args.contentTypePrefix } : {},
+    Fields: args.contentTypePrefix && isFullType ? { "Content-Type": args.contentTypePrefix } : {},
   });
   return {
     method: "POST",
@@ -164,6 +167,9 @@ export async function presignPost(args: {
     conditions: conditions as unknown[],
     warnings: [
       "POST policy enforces content-length-range server-side, but ALWAYS re-validate size via HEAD after upload (S6).",
+      ...(args.contentTypePrefix && !isFullType
+        ? [`Add a Content-Type form field with the file's real type. It must start with '${args.contentTypePrefix}', and it goes before the file field.`]
+        : []),
     ],
   };
 }

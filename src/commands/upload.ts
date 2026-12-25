@@ -44,6 +44,10 @@ export function registerUpload(program: Command): void {
         const target = resolveTarget();
         const key = opts.key ?? randomKey(file, "incoming/");
         const contentTypePrefix = opts.contentType ?? "";
+        const mime = validation.detectedMime ?? "application/octet-stream";
+        if (!mime.startsWith(contentTypePrefix)) {
+          fail(`upload rejected by local validation: detected type '${mime}' does not match --content-type '${contentTypePrefix}'`, "VALIDATION_FAILED");
+        }
 
         // (2) Presign a POST policy bounded by max-bytes (S6).
         const post = await presignPost({
@@ -51,7 +55,7 @@ export function registerUpload(program: Command): void {
           bucket: opts.bucket,
           key,
           maxBytes: opts.maxBytes,
-          ...(contentTypePrefix ? { contentTypePrefix } : {}),
+          ...(contentTypePrefix ? { contentTypePrefix: mime } : {}), // sign the real type, never the bare prefix
           ttlSeconds: 10 * 60,
         });
 
@@ -59,7 +63,6 @@ export function registerUpload(program: Command): void {
         recordToolCall();
         const form = new FormData();
         for (const [k, v] of Object.entries(post.fields)) form.append(k, v);
-        const mime = validation.detectedMime ?? "application/octet-stream";
         const ext = safeExtension(file);
         form.append("file", new Blob([new Uint8Array(bytes)], { type: mime }), `upload${ext}`);
         const res = await fetch(post.url, { method: "POST", body: form });
