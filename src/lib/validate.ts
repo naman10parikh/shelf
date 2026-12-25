@@ -45,7 +45,7 @@ const DEFAULTS = {
 export async function validateBytes(bytes: Buffer, opts: ValidateOptions = {}): Promise<ValidateResult> {
   const reasons: string[] = [];
   const allow = (opts.allow && opts.allow.length > 0 ? opts.allow : DEFAULT_ALLOW).map((t) =>
-    t.toLowerCase().replace(/^\./, ""),
+    t.trim().toLowerCase().replace(/^\./, ""),
   );
   const maxBytes = opts.maxBytes ?? DEFAULTS.maxBytes;
   const maxPixels = opts.maxPixels ?? DEFAULTS.maxPixels;
@@ -106,6 +106,11 @@ export async function validateBytes(bytes: Buffer, opts: ValidateOptions = {}): 
     return done(reasons.length === 0, detectedType, detectedMime, sizeBytes, reasons, width, height);
   }
 
+  // An image whose size cannot be read must not skip the caps in silence.
+  if (detectedType === "webp" || detectedType === "avif") {
+    reasons.push(`could not read the pixel size of this ${detectedType}, so the pixel and ratio caps cannot be checked`);
+  }
+
   return done(reasons.length === 0, detectedType, detectedMime, sizeBytes, reasons);
 }
 
@@ -152,10 +157,51 @@ export function readDimensions(buf: Buffer, type: string): { width: number; heig
     if (type === "jpg" || type === "jpeg") {
       return readJpegDimensions(buf);
     }
+    if (type === "webp") return readWebpDimensions(buf);
+    if (type === "avif") return readAvifDimensions(buf);
     return null;
   } catch {
     return null;
   }
+}
+
+/** WebP: the first chunk (at offset 12) is VP8X, VP8L or VP8, and each one stores the size its own way. */
+function readWebpDimensions(buf: Buffer): { width: number; height: number } | null {
+  const chunk = buf.toString("latin1", 12, 16);
+  if (chunk === "VP8X") {
+    return { width: buf.readUIntLE(24, 3) + 1, height: buf.readUIntLE(27, 3) + 1 };
+  }
+  if (chunk === "VP8L") {
+    const bits = buf.readUInt32LE(21); // two 14-bit fields, each stored minus one
+    return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
+  }
+  if (chunk === "VP8 ") {
+    return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff };
+  }
+  return null;
+}
+
+/** AVIF: sizes are in the ispe boxes under meta/iprp/ipco. Tiles and thumbnails have their own, so take the largest. */
+function readAvifDimensions(buf: Buffer): { width: number; height: number } | null {
+  const sizes: { width: number; height: number }[] = [];
+  const walk = (start: number, end: number): void => {
+    let at = start;
+    while (at + 8 <= end) {
+      const declared = buf.readUInt32BE(at);
+      const type = buf.toString("latin1", at + 4, at + 8);
+      const headerLen = declared === 1 ? 16 : 8; // 1 means a 64-bit size follows; 0 means "to the end"
+      const size = declared === 1 ? Number(buf.readBigUInt64BE(at + 8)) : declared === 0 ? end - at : declared;
+      if (size < headerLen) return;
+      const body = at + headerLen;
+      const next = Math.min(at + size, end);
+      if (type === "meta") walk(body + 4, next); // skip its version and flags
+      else if (type === "iprp" || type === "ipco") walk(body, next);
+      else if (type === "ispe") sizes.push({ width: buf.readUInt32BE(body + 4), height: buf.readUInt32BE(body + 8) });
+      at = next;
+    }
+  };
+  walk(0, buf.length);
+  return sizes.sort((a, b) => b.width * b.height - a.width * a.height)[0] ?? null;
 }
 
 /** Scan JPEG segments for an SOF marker carrying height/width. */

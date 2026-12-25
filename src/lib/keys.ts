@@ -15,7 +15,8 @@ const SAFE_SEGMENT = /^[a-zA-Z0-9._-]+$/;
  * the safe-serve layer can still force a correct Content-Type — but the BODY of the key is random, never
  * the user's filename.
  *
- * @param originalName  the user's filename (used ONLY to recover a safe extension, never the key body)
+ * @param originalName  a name used ONLY to recover a safe extension, never the key body. Build it from the DETECTED
+ *                      type ("file.png"): the user's own extension can lie about the bytes (O-02/P-08)
  * @param prefix        optional key prefix (e.g. "incoming/" for the quarantine-before-clean pattern)
  */
 export function randomKey(originalName?: string, prefix?: string): string {

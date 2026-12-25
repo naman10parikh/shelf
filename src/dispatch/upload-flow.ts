@@ -9,8 +9,10 @@
 // presign a size-bounded POST policy (S6), upload direct-to-bucket (O-08), HEAD-revalidate the stored size
 // server-side (the load-bearing gate — POST content-length-range isn't honored on every S3-compatible
 // target, §0.4), re-VALIDATE the STORED bytes by magic-byte (O-02 — never trust the upload, re-read what
-// actually landed), and only THEN confirm (promote out of the incoming/ quarantine prefix — O-18). On any
-// rejection the object is deleted and the flow returns ok:false with the failing stage.
+// actually landed), and only THEN confirm (promote out of the incoming/ quarantine prefix — O-18). An
+// object that is oversize or fails validation is deleted. If a check cannot run (HEAD or the signed GET fails), or
+// the stored size is not the local size, nothing is deleted and the error says so. Either way the flow returns
+// ok:false with the failing stage.
 //
 // It REUSES the exact CLI lib code (one source of truth): presigner / validate / keys / observability —
 // it does not re-implement presigning or validation. A pure function returning the stage log; the caller
@@ -29,7 +31,7 @@ import {
   type ResolvedTarget,
 } from "../lib/presigner.js";
 import { validateBytes, type ValidateOptions } from "../lib/validate.js";
-import { randomKey } from "../lib/keys.js";
+import { assertSafeKey, randomKey } from "../lib/keys.js";
 
 /** The five ordered stages of the upload routing loop. The literal order is the contract D1 is tested on. */
 export const UPLOAD_STAGES = ["presign", "upload", "head", "validate", "confirm"] as const;
@@ -80,13 +82,23 @@ export async function runUploadFlow(file: string, opts: UploadFlowOptions): Prom
   const target = opts.target ?? resolveTarget();
   const maxBytes = opts.maxBytes ?? 25 * 1024 * 1024;
   const ttlSeconds = opts.ttlSeconds ?? 600;
-  const key = opts.key ?? randomKey(file, "incoming/");
+  if (opts.key !== undefined) assertSafeKey(opts.key);
   const validateOpts: ValidateOptions = {
     maxBytes,
     ...(opts.allow ? { allow: opts.allow } : {}),
   };
 
   const bytes = await readFile(file);
+
+  // Check the local bytes BEFORE anything is sent. With an explicit key, a bad file would overwrite the good object
+  // there, and the rejection after the upload would then delete it.
+  const local = await validateBytes(bytes, validateOpts);
+  // The extension comes from the detected type, never the user's filename: a PNG named photo.html is not a .html.
+  const key = opts.key ?? randomKey(local.detectedType ? `file.${local.detectedType}` : undefined, "incoming/");
+  if (!local.ok) {
+    const reason = new Error(`local file rejected before the upload, nothing was sent: ${local.reasons.join("; ")}`);
+    return stop(stages, "validate", opts.bucket, key, target.backend, reason);
+  }
 
   // ── Stage 1: presign ─────────────────────────────────────────────────────────────────────────────
   // A size-bounded POST policy (the default; S6). PUT is deliberately NOT used here (it can't bound size).
@@ -122,9 +134,9 @@ export async function runUploadFlow(file: string, opts: UploadFlowOptions): Prom
   // honored, e.g. MinIO — §0.4). Oversize ⇒ delete + fail.
   let serverBytes: number;
   try {
-    const head = await target.client.send(new HeadObjectCommand({ Bucket: opts.bucket, Key: key }));
+    const head = await target.client.send(new HeadObjectCommand({ Bucket: opts.bucket, Key: key })).catch(notChecked);
     serverBytes = head.ContentLength ?? -1;
-    if (serverBytes < 0) throw new Error("HEAD returned no ContentLength");
+    if (serverBytes < 0) notChecked(new Error("HEAD returned no ContentLength"));
     if (serverBytes > maxBytes) {
       const outcome = await deleteQuietly(target.client, opts.bucket, key);
       throw new Error(`oversize: server ${serverBytes}B > max ${maxBytes}B (${outcome})`);
@@ -143,11 +155,8 @@ export async function runUploadFlow(file: string, opts: UploadFlowOptions): Prom
   // validate what actually landed, not what the client claimed). Reject ⇒ delete + fail.
   let detectedType: string | null = null;
   try {
-    const getUrl = (await presignGet({ target, bucket: opts.bucket, key, ttlSeconds })).url;
-    const got = await fetch(getUrl);
-    if (!got.ok) throw new Error(`signed GET re-download HTTP ${got.status}`);
-    const stored = Buffer.from(await got.arrayBuffer());
-    const verdict = await validateBytes(stored, validateOpts);
+    const stored = await download(target, opts.bucket, key, ttlSeconds).catch(notChecked);
+    const verdict = await validateBytes(stored, validateOpts).catch(notChecked);
     detectedType = verdict.detectedType;
     if (!verdict.ok) {
       const outcome = await deleteQuietly(target.client, opts.bucket, key);
@@ -185,6 +194,19 @@ function stop(
   const error = e instanceof Error ? e.message : String(e);
   stages.push({ stage, ok: false, detail: error });
   return { ok: false, stages, bucket, key, backend, failedStage: stage, error };
+}
+
+/** Read the stored bytes back through a short-TTL signed GET. */
+async function download(target: ResolvedTarget, bucket: string, key: string, ttlSeconds: number): Promise<Buffer> {
+  const getUrl = (await presignGet({ target, bucket, key, ttlSeconds })).url;
+  const got = await fetch(getUrl);
+  if (!got.ok) throw new Error(`signed GET re-download HTTP ${got.status}`);
+  return Buffer.from(await got.arrayBuffer());
+}
+
+/** A check could not run. The object may be good, so it is not deleted. "May": a 404 can mean it is already gone. */
+function notChecked(e: unknown): never {
+  throw new Error(`${e instanceof Error ? e.message : String(e)} (NOT checked and not deleted: the object may still be in the bucket)`);
 }
 
 /** Delete the object without throwing, and say what really happened so the caller can report it. */

@@ -9,8 +9,12 @@ import chalk from "chalk";
 /** Set by the root --json global flag. Read by emit()/note(). */
 let jsonMode = false;
 
+/** True once this command printed its JSON payload. A failure after that must not add a second one. */
+let emitted = false;
+
 export function setJsonMode(on: boolean): void {
   jsonMode = on;
+  emitted = false;
 }
 
 export function isJsonMode(): boolean {
@@ -28,6 +32,7 @@ export function isJsonMode(): boolean {
  */
 export function emit(payload: unknown, human?: string): void {
   if (jsonMode) {
+    emitted = true;
     process.stdout.write(JSON.stringify(payload, null, 2) + "\n");
     return;
   }
@@ -68,11 +73,13 @@ export function fail(message: string, code?: string): never {
 /**
  * Normalize any thrown value at a command boundary: ShelfErrors propagate unchanged (their message is
  * already user-facing); any other error becomes a ShelfError so index.ts renders it and exits 1. In JSON
- * mode an {ok:false,error} object is also emitted so machine callers see the failure.
+ * mode an {ok:false,error,code} object is also emitted so machine callers see the failure, unless the command
+ * already printed its own payload (validate prints its verdict, then fails).
  */
 export function failFrom(err: unknown): never {
-  if (err instanceof ShelfError) throw err;
-  const message = err instanceof Error ? err.message : String(err);
-  if (jsonMode) process.stdout.write(JSON.stringify({ ok: false, error: message }, null, 2) + "\n");
-  throw new ShelfError(message);
+  const failure = err instanceof ShelfError ? err : new ShelfError(err instanceof Error ? err.message : String(err));
+  if (jsonMode && !emitted) {
+    process.stdout.write(JSON.stringify({ ok: false, error: failure.message, code: failure.code }, null, 2) + "\n");
+  }
+  throw failure;
 }

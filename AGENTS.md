@@ -89,7 +89,7 @@ output. Every command traces to a brain node.
 | --- | --- |
 | `shelf presign upload --bucket --key [--max-bytes --content-type --ttl --put] [--json]` | Mint a presigned **POST policy** (default; size+type bounded) or PUT (`--put`, with the can't-enforce-size warning); returns the URL + the exact signed-header set (`O-14`/`S6`/`S7`). |
 | `shelf presign get --bucket --key [--ttl] [--json]` | Mint a short-TTL presigned GET (a bearer capability; `O-15`). |
-| `shelf upload <file> --bucket --key [--max-bytes] [--json]` | The bar: validate → presign POST → upload → HEAD re-validate size/integrity. Random key if `--key` omitted (`O-02`/`O-03`). |
+| `shelf upload <file> --bucket --key [--max-bytes] [--json]` | The bar: validate → presign POST (PUT on R2) → upload → HEAD re-validate size/integrity. Random key if `--key` omitted (`O-02`/`O-03`). |
 | `shelf get <key> --bucket [--out] [--json]` | Fetch via signed URL (the round-trip's read side). |
 | `shelf validate <file> [--allow --max-bytes --max-pixels --max-ratio] [--json]` | Magic-byte sniff + resource-consumption caps; refuses SVG-from-untrusted (`O-10`/`O-13`/`S15`). |
 | `shelf lifecycle set --bucket [--abort-after-days 7] [--json]` | Set the abort-incomplete-multipart day-one rule (`O-17`/`S11`). It reads the bucket's current rules first and keeps every other rule; if it cannot read them, it fails and changes nothing. |

@@ -9,14 +9,15 @@ import { readFile } from "node:fs/promises";
 import { emit, failFrom, fail } from "../lib/output.js";
 import { withRun } from "../lib/observability.js";
 import { validateBytes, DEFAULT_ALLOW } from "../lib/validate.js";
+import { wholeNumber } from "./presign.js";
 
 export function registerValidate(program: Command): void {
   program
     .command("validate <file>")
     .description("validate an upload by magic bytes + resource-consumption caps (refuses SVG-from-untrusted)")
     .option("--allow <types>", `comma-separated allowed types (default: ${DEFAULT_ALLOW.join(",")})`, (v) => v.split(","))
-    .option("--max-bytes <n>", "max raw byte size", (v) => parseInt(v, 10))
-    .option("--max-pixels <n>", "max total pixels (pixel-flood cap)", (v) => parseInt(v, 10))
+    .option("--max-bytes <n>", "max raw byte size", wholeNumber("--max-bytes", "bytes"))
+    .option("--max-pixels <n>", "max total pixels (pixel-flood cap)", wholeNumber("--max-pixels", "pixels"))
     .option("--max-ratio <n>", "max aspect ratio", (v) => parseFloat(v))
     .action(async (file: string, opts: { allow?: string[]; maxBytes?: number; maxPixels?: number; maxRatio?: number }) => {
       await withRun("validate", [file], async () => {
