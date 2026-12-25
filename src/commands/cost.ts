@@ -6,7 +6,7 @@
 // (O-28). We name the WORKLOAD that flips the default, not a tribe.
 
 import type { Command } from "commander";
-import { emit, failFrom } from "../lib/output.js";
+import { emit, failFrom, fail } from "../lib/output.js";
 import { withRun } from "../lib/observability.js";
 import { estimateCost, type ProviderBill } from "../lib/cost.js";
 
@@ -21,9 +21,12 @@ export function registerCost(program: Command): void {
     .description("egress-first bill estimate + the R2-vs-S3 flip math (mechanism-confident, number-cautious)")
     .requiredOption("--egress-gb <n>", "monthly egress in GB (the number that actually drives the bill)", (v) => parseFloat(v))
     .requiredOption("--storage-gb <n>", "stored data in GB", (v) => parseFloat(v))
-    .option("--provider <p>", "focus a single provider (r2|s3); default shows both + the flip", (v) => v)
+    .option("--provider <p>", "focus a single provider (r2|s3); default shows both + the flip", (v) => v.toLowerCase())
     .action(async (opts: { egressGb: number; storageGb: number; provider?: string }) => {
       await withRun("cost estimate", [String(opts.egressGb), String(opts.storageGb)], async () => {
+        if (opts.provider !== undefined && opts.provider !== "r2" && opts.provider !== "s3") {
+          fail(`unknown provider '${opts.provider}'. Choose one of: r2, s3`, "BAD_PROVIDER");
+        }
         const est = estimateCost(opts.egressGb, opts.storageGb);
         const { r2, s3, cheaperForThisWorkload: cheaper, flipNote } = est;
 

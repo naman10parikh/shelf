@@ -32,7 +32,7 @@ export function registerBrain(program: Command): void {
         if (proc.status !== 0) {
           fail(`brain search failed: ${proc.stderr?.trim() || `engine exited ${proc.status}`}`, "BRAIN_FAILED");
         }
-        let parsed: { query: string; results: Array<{ rank: number; score: number; file: string; node: string; heading: string }> };
+        let parsed: { query: string; results: Array<{ rank: number; score: number; file: string; node: string | null; heading: string }> };
         try {
           parsed = JSON.parse(proc.stdout) as typeof parsed;
         } catch {
@@ -43,7 +43,7 @@ export function registerBrain(program: Command): void {
           return;
         }
         const lines = parsed.results.map(
-          (r) => `  [${r.rank}] ${r.node.padEnd(10)} ${r.file}  (score ${r.score.toFixed(2)})\n      ${r.heading}`,
+          (r) => `  [${r.rank}] ${(r.node ?? "-").padEnd(10)} ${r.file}  (score ${r.score.toFixed(2)})\n      ${r.heading}`,
         );
         emit(parsed, `brain "${query}":\n${lines.join("\n") || "  (no results)"}`);
       }).catch(failFrom);

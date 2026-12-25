@@ -126,8 +126,8 @@ export async function runUploadFlow(file: string, opts: UploadFlowOptions): Prom
     serverBytes = head.ContentLength ?? -1;
     if (serverBytes < 0) throw new Error("HEAD returned no ContentLength");
     if (serverBytes > maxBytes) {
-      await deleteQuietly(target.client, opts.bucket, key);
-      throw new Error(`oversize: server ${serverBytes}B > max ${maxBytes}B (object deleted)`);
+      const outcome = await deleteQuietly(target.client, opts.bucket, key);
+      throw new Error(`oversize: server ${serverBytes}B > max ${maxBytes}B (${outcome})`);
     }
     stages.push({ stage: "head", ok: true, detail: `HEAD re-validated size ${serverBytes}B ≤ ${maxBytes}B` });
   } catch (e) {
@@ -146,8 +146,8 @@ export async function runUploadFlow(file: string, opts: UploadFlowOptions): Prom
     const verdict = await validateBytes(stored, validateOpts);
     detectedType = verdict.detectedType;
     if (!verdict.ok) {
-      await deleteQuietly(target.client, opts.bucket, key);
-      throw new Error(`stored-bytes validation rejected: ${verdict.reasons.join("; ")} (object deleted)`);
+      const outcome = await deleteQuietly(target.client, opts.bucket, key);
+      throw new Error(`stored-bytes validation rejected: ${verdict.reasons.join("; ")} (${outcome})`);
     }
     stages.push({ stage: "validate", ok: true, detail: `stored bytes validate as ${detectedType ?? "?"} (magic-byte)` });
   } catch (e) {
@@ -183,6 +183,10 @@ function stop(
   return { ok: false, stages, bucket, key, backend, failedStage: stage, error };
 }
 
-async function deleteQuietly(client: S3Client, bucket: string, key: string): Promise<void> {
-  await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key })).catch(() => undefined);
+/** Delete the object without throwing, and say what really happened so the caller can report it. */
+async function deleteQuietly(client: S3Client, bucket: string, key: string): Promise<string> {
+  return client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key })).then(
+    () => "object deleted",
+    (e: unknown) => `DELETE FAILED, the object is still in the bucket: ${e instanceof Error ? e.message : String(e)}`,
+  );
 }

@@ -28,7 +28,7 @@
 
 import { createServer } from "node:http";
 import { spawnSync } from "node:child_process";
-import { readFileSync, existsSync, readdirSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve, extname } from "node:path";
 
@@ -102,10 +102,10 @@ function runShelfJson(args, timeoutMs = 30_000) {
   }
   if (res.error) throw new ApiError(502, `shelf CLI failed: ${res.error.message}`);
   const out = (res.stdout ?? "").trim();
-  if (!out) {
+  if (!out || res.status !== 0) {
     throw new ApiError(
       502,
-      `shelf CLI emitted no output (rc=${res.status}): ${(res.stderr ?? "").slice(0, 200)}`,
+      `shelf CLI failed or emitted no output (rc=${res.status}): ${(res.stderr ?? "").slice(0, 200)}`,
     );
   }
   try {
@@ -219,7 +219,8 @@ function apiBrain(query) {
   if (q.length > 200) throw new ApiError(400, "query too long");
   // argv array — the query is split into tokens (shelf brain takes <query...>) and never touches a
   // shell. The BM25 search is fast, but allow a generous window for a cold corpus.
-  return runShelfJson(["brain", ...q.split(/\s+/)], 60_000);
+  // "--" ends option parsing, so a word like --delete stays part of the query.
+  return runShelfJson(["brain", "--", ...q.split(/\s+/)], 60_000);
 }
 
 function apiExplain(id) {
@@ -240,7 +241,7 @@ function apiExplainText(topic) {
   const t = (topic ?? "").trim();
   if (!t) throw new ApiError(400, "missing topic (?q=)");
   if (t.length > 200) throw new ApiError(400, "topic too long");
-  return runShelfJson(["explain", ...t.split(/\s+/)], 60_000);
+  return runShelfJson(["explain", "--", ...t.split(/\s+/)], 60_000);
 }
 
 function apiBackendPick(workload) {
@@ -252,8 +253,10 @@ function apiBackendPick(workload) {
 }
 
 function apiCostEstimate(params) {
-  const egress = Number(params.get("egressGb"));
-  const storage = Number(params.get("storageGb"));
+  // Number("") and Number(null) are 0 — a blank or missing field must be refused, not billed as 0 GB.
+  const num = (name) => ((params.get(name) ?? "").trim() === "" ? NaN : Number(params.get(name)));
+  const egress = num("egressGb");
+  const storage = num("storageGb");
   if (!Number.isFinite(egress) || egress < 0) throw new ApiError(400, "egressGb must be a non-negative number");
   if (!Number.isFinite(storage) || storage < 0) throw new ApiError(400, "storageGb must be a non-negative number");
   return runShelfJson(
@@ -271,7 +274,7 @@ function serveStatic(req, res, pathname) {
     res.end("forbidden");
     return;
   }
-  if (!existsSync(target)) {
+  if (!existsSync(target) || !statSync(target).isFile()) {
     res.writeHead(404, { "content-type": "text/plain" });
     res.end("not found");
     return;

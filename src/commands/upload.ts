@@ -80,9 +80,12 @@ export function registerUpload(program: Command): void {
         }
         if (serverSize > opts.maxBytes) {
           recordToolCall();
-          await target.client.send(new DeleteObjectCommand({ Bucket: opts.bucket, Key: key })).catch(() => undefined);
+          const outcome = await target.client.send(new DeleteObjectCommand({ Bucket: opts.bucket, Key: key })).then(
+            () => "object deleted",
+            (err: unknown) => `DELETE FAILED, the object is still in the bucket: ${err instanceof Error ? err.message : String(err)}`,
+          );
           fail(
-            `HEAD re-validation REJECTED oversize object: server size ${serverSize} > max ${opts.maxBytes} bytes (object deleted). ` +
+            `HEAD re-validation REJECTED oversize object: server size ${serverSize} > max ${opts.maxBytes} bytes (${outcome}). ` +
               "This is why HEAD re-validation is load-bearing — POST content-length-range is not honored on every S3-compatible target (§0.4).",
             "OVERSIZE",
           );
