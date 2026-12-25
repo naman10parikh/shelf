@@ -156,8 +156,8 @@ driving a browser.)
 
 ## The expertise brain (search via `shelf brain <query>`)
 
-Six Wave-R artifacts in `brain/`. Node-ID prefixes: `JTBD-*` jobs (`shelf explain JTBD-3` does not look
-up the ID; open the heading `JTBD 3` in `brain/EXPERTISE-MAP.md`) · `S*` scenarios · `P-*` pitfalls ·
+Six Wave-R artifacts in `brain/`. Node-ID prefixes: `JTBD-*` jobs (`shelf explain JTBD-3` opens the
+heading `JTBD 3` in `brain/EXPERTISE-MAP.md`) · `S*` scenarios · `P-*` pitfalls ·
 `O-*` opinions · `Dispute *` open debates · `V-*` drift-watch entries.
 
 - `brain/EXPERTISE-MAP.md` — the 13 jobs-to-be-done.

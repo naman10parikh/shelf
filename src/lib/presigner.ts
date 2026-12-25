@@ -94,7 +94,8 @@ export function resolveTarget(): ResolvedTarget {
 
   // 2) Cloudflare R2 — region MUST be "auto" + the account endpoint (O-22). Never depends on the R2 MCP.
   const accountId = env.R2_ACCOUNT_ID;
-  const r2Endpoint = env.R2_ENDPOINT ?? (accountId ? `https://${accountId}.r2.cloudflarestorage.com` : undefined);
+  // || and not ??: a blank R2_ENDPOINT (an unset CI secret) means "derive it from the account id".
+  const r2Endpoint = env.R2_ENDPOINT || (accountId ? `https://${accountId}.r2.cloudflarestorage.com` : undefined);
   if (r2Endpoint && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY) {
     return {
       backend: "r2",
@@ -191,7 +192,11 @@ export async function presignPut(args: {
     Key: key,
     ...(args.contentType ? { ContentType: args.contentType } : {}),
   });
-  const url = await getSignedUrl(target.client, cmd, { expiresIn: ttlSeconds });
+  // The SDK leaves Content-Type out of the signature unless it is named here.
+  const url = await getSignedUrl(target.client, cmd, {
+    expiresIn: ttlSeconds,
+    ...(args.contentType ? { signableHeaders: new Set(["content-type"]) } : {}),
+  });
   // The only header the client must reproduce for a basic PUT is Content-Type (if signed). We surface it
   // explicitly so the client sends EXACTLY this and nothing more (defeats amz-sdk-request drift — S7).
   const signedHeaders: Record<string, string> = {};

@@ -9,7 +9,7 @@
 import type { Command } from "commander";
 import { readFile } from "node:fs/promises";
 import { HeadObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
-import { emit, note, failFrom, fail } from "../lib/output.js";
+import { emit, failFrom, fail } from "../lib/output.js";
 import { withRun } from "../lib/observability.js";
 import { resolveTarget, presignPost } from "../lib/presigner.js";
 import { validateBytes } from "../lib/validate.js";
@@ -55,12 +55,14 @@ export function registerUpload(program: Command): void {
           bucket: opts.bucket,
           key,
           maxBytes: opts.maxBytes,
-          ...(contentTypePrefix ? { contentTypePrefix: mime } : {}), // sign the real type, never the bare prefix
+          contentTypePrefix: mime, // always sign the real detected type, never the bare --content-type prefix
           ttlSeconds: 10 * 60,
         });
 
         // (3) Upload via the signed POST form (direct-to-bucket; no bytes through a server — O-08).
         recordToolCall();
+        // Record the key BEFORE the upload: if a later step fails, the log still says where the object is.
+        setAudit({ key, backend: target.backend, signedUrlTtlSeconds: post.expiresInSeconds });
         const form = new FormData();
         for (const [k, v] of Object.entries(post.fields)) form.append(k, v);
         const ext = safeExtension(file);
@@ -74,7 +76,12 @@ export function registerUpload(program: Command): void {
         // (4) HEAD re-validate size server-side — the load-bearing gate (works even where POST policy
         //     isn't honored, e.g. MinIO — §0.4). If oversize, DELETE the object and fail (acceptance #4).
         recordToolCall();
-        const head = await target.client.send(new HeadObjectCommand({ Bucket: opts.bucket, Key: key }));
+        const head = await target.client.send(new HeadObjectCommand({ Bucket: opts.bucket, Key: key })).catch((err: unknown) =>
+          fail(
+            `uploaded ${opts.bucket}/${key}, but HEAD re-validation failed, so the object is NOT confirmed: ${err instanceof Error ? err.message : String(err)}`,
+            "HEAD_FAILED",
+          ),
+        );
         const serverSize = head.ContentLength ?? -1;
         setAudit({ key, sizeBytes: serverSize, backend: target.backend, signedUrlTtlSeconds: post.expiresInSeconds });
 
@@ -94,7 +101,11 @@ export function registerUpload(program: Command): void {
           );
         }
         if (serverSize !== bytes.length) {
-          note(`server size ${serverSize} != local size ${bytes.length} — possible truncation; investigate`);
+          // Not deleted: with an explicit --key, the stored object may be another run's upload.
+          fail(
+            `HEAD re-validation failed: server size ${serverSize} != local size ${bytes.length} for ${opts.bucket}/${key} (truncated, or another upload wrote the same key). The object is still in the bucket.`,
+            "SIZE_MISMATCH",
+          );
         }
 
         emit(

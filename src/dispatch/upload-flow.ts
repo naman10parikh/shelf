@@ -129,6 +129,10 @@ export async function runUploadFlow(file: string, opts: UploadFlowOptions): Prom
       const outcome = await deleteQuietly(target.client, opts.bucket, key);
       throw new Error(`oversize: server ${serverBytes}B > max ${maxBytes}B (${outcome})`);
     }
+    if (serverBytes !== bytes.length) {
+      // Not deleted: with an explicit key, the stored object may be another run's upload.
+      throw new Error(`size mismatch: server ${serverBytes}B != local ${bytes.length}B (the object is still in the bucket)`);
+    }
     stages.push({ stage: "head", ok: true, detail: `HEAD re-validated size ${serverBytes}B ≤ ${maxBytes}B` });
   } catch (e) {
     return stop(stages, "head", opts.bucket, key, target.backend, e);

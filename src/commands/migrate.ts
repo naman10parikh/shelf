@@ -8,6 +8,7 @@
 import type { Command } from "commander";
 import { emit, failFrom } from "../lib/output.js";
 import { withRun } from "../lib/observability.js";
+import { parseGb } from "../lib/cost.js";
 
 const S3_EGRESS_PER_GB = 0.09; // directional (O-28)
 
@@ -25,7 +26,7 @@ export function registerMigrate(program: Command): void {
     .description("emit an rclone migration plan + the one-time exit-egress budget + control-plane gaps")
     .requiredOption("--from <provider:bucket>", "source, e.g. s3:my-bucket")
     .requiredOption("--to <provider:bucket>", "destination, e.g. r2:my-bucket")
-    .option("--storage-gb <n>", "stored data in GB (to budget the one-time exit egress)", (v) => parseFloat(v))
+    .option("--storage-gb <n>", "stored data in GB (to budget the one-time exit egress)", (v) => parseGb(v))
     .action(async (opts: { from: string; to: string; storageGb?: number }) => {
       await withRun("migrate plan", [opts.from, opts.to], async () => {
         const fromProvider = opts.from.split(":")[0]?.toLowerCase() ?? "";

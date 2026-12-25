@@ -181,13 +181,21 @@ export function buildServer(): McpServer {
       inputSchema: { bucket: z.string(), remote: z.string().optional() },
     },
     async ({ bucket, remote }): Promise<ToolResult> => {
+      // Only a configured remote's NAME (rclone's own naming rule). A leading ":" would define a backend inline, and
+      // its options can name a program to run; a leading "-" would be read as an rclone flag.
+      if (remote && !/^[\p{L}\p{N}_.+@][\p{L}\p{N}_.+@ -]*$/u.test(remote)) {
+        return err("'remote' must be the name of a remote in your rclone config (letters, digits, _ . + @ - and spaces)");
+      }
       const r = remote ?? process.env.RCLONE_REMOTE;
       if (!r) {
         return ok({ ok: false, bucket, reason: "no rclone remote configured", howto: `rclone backend list-multipart-uploads <remote>:${bucket}` });
       }
-      const proc = spawnSync("rclone", ["backend", "list-multipart-uploads", `${r}:${bucket}`], { encoding: "utf8" });
+      // A bucket full of orphans lists past spawnSync's 1 MiB default, which would kill rclone mid-listing.
+      const proc = spawnSync("rclone", ["backend", "list-multipart-uploads", `${r}:${bucket}`], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
       if (proc.error || proc.status !== 0) {
-        return ok({ ok: false, bucket, remote: r, reason: "rclone unavailable", howto: `rclone backend list-multipart-uploads ${r}:${bucket}` });
+        const missing = (proc.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
+        const reason = missing ? "rclone unavailable" : `rclone failed: ${proc.error?.message ?? (proc.stderr.trim() || `exit ${proc.status}`)}`;
+        return ok({ ok: false, bucket, remote: r, reason, howto: `rclone backend list-multipart-uploads ${r}:${bucket}` });
       }
       return ok({ ok: true, bucket, remote: r, raw: proc.stdout.trim() });
     },

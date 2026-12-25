@@ -65,6 +65,10 @@ function logRow(row) {
       JSON.stringify({
         ts: new Date().toISOString(),
         verb: "sandbox-boot",
+        // The keys runs-view.mjs and the cockpit read (src/lib/observability.ts); without them a pass counts as a failure.
+        command: "sandbox-boot",
+        ok: row.invariantHeld === true,
+        durationMs: performance.now(), // since this script started
         model: process.env.ANTHROPIC_MODEL || "default",
         ...row,
       }) + "\n",

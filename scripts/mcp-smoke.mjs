@@ -62,13 +62,14 @@ const brainRes = await client.callTool({
 });
 const brainPayload = JSON.parse(brainRes.content[0].text);
 const top3 = (brainPayload.results ?? []).map((r) => r.node ?? r.id ?? r.file).join(", ");
-console.log("tools/call search_brain top3 ->", top3);
+const hasBrain = !brainRes.isError && (brainPayload.results ?? []).length > 0;
+console.log("tools/call search_brain top3 ->", top3 || `(none) ${brainPayload.error ?? ""}`);
 
 await client.close();
 
-if (hasUrl && hasFields && hasClr) {
+if (hasUrl && hasFields && hasClr && hasBrain) {
   console.log("C1 SMOKE: PASS");
   process.exit(0);
 }
-console.error("C1 SMOKE: FAIL (presign_upload payload incomplete)");
+console.error(`C1 SMOKE: FAIL (${hasBrain ? "presign_upload payload incomplete" : "search_brain returned no hits"})`);
 process.exit(1);

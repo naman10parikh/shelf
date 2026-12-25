@@ -18,7 +18,8 @@
  *   - The brain query / explain id / workload / cost numbers flow to the CLI as an argv ARRAY via
  *     spawnSync (never a shell string); the explain id is validated against a strict allow-pattern,
  *     the workload against a fixed allow-list, and the cost numbers are coerced to finite numbers.
- *   - Bound to 127.0.0.1 only; no auth (the chairman's eyes only).
+ *   - Bound to 127.0.0.1 only; no auth (the chairman's eyes only). A request whose Host is not this
+ *     machine is a 403, so a web page cannot read the cockpit through DNS rebinding.
  *   - Only GET/HEAD accepted; a POST to a data endpoint is a 405 (read-only cockpit).
  *
  * Error contract: a typed JSON body {error} always; 400 bad input, 404 not found, 502 CLI failure,
@@ -290,8 +291,18 @@ function sendJson(res, status, body) {
   res.end(payload);
 }
 
+/** True when the Host header names this machine. A DNS-rebound web page sends its own host name instead. */
+function isLocalHost(host) {
+  try {
+    return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(`http://${host}`).hostname);
+  } catch {
+    return false; // a missing or malformed Host is refused
+  }
+}
+
 const server = createServer((req, res) => {
   try {
+    if (!isLocalHost(req.headers.host)) throw new ApiError(403, "host not allowed");
     // Read-only surface: only GET (+HEAD) is accepted (no mutate-from-browser).
     if (req.method !== "GET" && req.method !== "HEAD") {
       throw new ApiError(405, "read-only cockpit — only GET is allowed");

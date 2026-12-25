@@ -55,7 +55,7 @@ describe("a failed delete is never reported as deleted", () => {
           : new Response("<html><script>1</script></html>", { status: 200 }),
       ),
     );
-    refuseDeletes(31);
+    refuseDeletes(70); // the size of the fixture, so the HEAD stage passes and the validate stage is reached
 
     const result = await runUploadFlow(FIXTURE, { bucket: "demo", target: target() });
 

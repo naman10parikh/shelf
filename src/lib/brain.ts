@@ -35,7 +35,8 @@ export interface BrainSection {
 
 /** Run a BM25 search over brain/ via the A4 engine. Throws if the engine fails (the MCP maps to isError). */
 export function searchBrain(query: string, limit = 5): BrainHit[] {
-  const proc = spawnSync("node", [ENGINE, query, "--limit", String(limit), "--json"], { encoding: "utf8" });
+  // This same node, not "node" from PATH: an MCP client can start us by full path with no node on PATH.
+  const proc = spawnSync(process.execPath, [ENGINE, query, "--limit", String(limit), "--json"], { encoding: "utf8" });
   if (proc.status !== 0) {
     throw new Error(`brain search failed: ${proc.stderr?.trim() || `engine exited ${proc.status}`}`);
   }
@@ -70,6 +71,12 @@ function findSection(id: string): BrainSection | null {
       if (m && headingMatchesId(m[1] ?? "", id)) {
         return { file: `brain/${file}`, heading: m[1] ?? "", body: collectBody(lines, i) };
       }
+      // V- entries are bullets ("- **V-04 — ..."), not headings: each runs to the next entry, heading or rule.
+      const v = (lines[i] ?? "").match(/^- \*\*(V-\d+ .*)$/);
+      if (v && headingMatchesId(v[1] ?? "", id)) {
+        const end = lines.findIndex((l, j) => j > i && /^(#|---|- \*\*V-)/.test(l));
+        return { file: `brain/${file}`, heading: v[1] ?? "", body: lines.slice(i + 1, end === -1 ? undefined : end).join("\n").trim() };
+      }
     }
   }
   return null;
@@ -97,6 +104,8 @@ function headingMatchesId(heading: string, id: string): boolean {
   const h = heading.toUpperCase();
   if (normId.startsWith("DISPUTE")) return h.startsWith(normId);
   if (/^S\d+$/.test(normId)) return new RegExp(`^SCENARIO\\s+${normId.slice(1)}\\b`).test(h);
+  // The heading is "JTBD 3 — ..."; the ID is JTBD-3.
+  if (/^JTBD-\d+$/.test(normId)) return new RegExp(`^JTBD\\s+${normId.slice(5)}\\b`).test(h);
   return h.startsWith(normId + " ") || h.startsWith(normId + " —") || h.startsWith(normId + "—");
 }
 
