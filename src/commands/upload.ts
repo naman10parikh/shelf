@@ -1,6 +1,6 @@
 // upload.ts — `shelf upload <file>` — THE BAR.
 //
-// validate (magic bytes + size — O-02/O-13) → presign POST policy (size-bounded — S6) → upload → HEAD
+// validate (magic bytes + size — O-02/O-13) → presign POST policy, or PUT on R2 (size-bounded — S6) → upload → HEAD
 // re-validate size/integrity server-side (the load-bearing gate; MinIO doesn't reliably honor POST
 // content-length-range, §0.4, so HEAD is the gate that works on any S3-compatible target — O-02). Random
 // immutable key if --key omitted (O-03/P-12). On oversize/invalid, the object is deleted and exit is
@@ -11,17 +11,18 @@ import { readFile } from "node:fs/promises";
 import { HeadObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { emit, failFrom, fail } from "../lib/output.js";
 import { withRun } from "../lib/observability.js";
-import { resolveTarget, presignPost } from "../lib/presigner.js";
+import { resolveTarget, presignPost, presignPut } from "../lib/presigner.js";
 import { validateBytes } from "../lib/validate.js";
-import { randomKey, safeExtension } from "../lib/keys.js";
+import { wholeNumber } from "./presign.js";
+import { assertSafeKey, randomKey, safeExtension } from "../lib/keys.js";
 
 export function registerUpload(program: Command): void {
   program
     .command("upload <file>")
-    .description("the bar: validate → presign POST → upload → HEAD re-validate (random key if --key omitted)")
+    .description("the bar: validate → presign POST (PUT on R2) → upload → HEAD re-validate (random key if --key omitted)")
     .requiredOption("--bucket <bucket>", "target bucket")
     .option("--key <key>", "object key (random immutable key if omitted — O-03)")
-    .option("--max-bytes <n>", "max upload size in bytes (enforced by POST policy AND HEAD re-validation)", (v) => parseInt(v, 10), 25 * 1024 * 1024)
+    .option("--max-bytes <n>", "max upload size in bytes (enforced by POST policy AND HEAD re-validation)", wholeNumber("--max-bytes", "bytes"), 25 * 1024 * 1024)
     .option("--allow <types>", "comma-separated allowed types", (v) => v.split(","))
     .option("--content-type <prefix>", "content-type prefix to enforce (e.g. image/)")
     .action(async (file: string, opts: { bucket: string; key?: string; maxBytes: number; allow?: string[]; contentType?: string }) => {
@@ -42,7 +43,9 @@ export function registerUpload(program: Command): void {
         }
 
         const target = resolveTarget();
-        const key = opts.key ?? randomKey(file, "incoming/");
+        if (opts.key !== undefined) assertSafeKey(opts.key);
+        // The extension comes from the detected type, never the user's filename: a PNG named photo.html is not a .html.
+        const key = opts.key ?? randomKey(`file.${validation.detectedType}`, "incoming/");
         const contentTypePrefix = opts.contentType ?? "";
         const mime = validation.detectedMime ?? "application/octet-stream";
         if (!mime.startsWith(contentTypePrefix)) {
@@ -50,27 +53,38 @@ export function registerUpload(program: Command): void {
         }
 
         // (2) Presign a POST policy bounded by max-bytes (S6).
-        const post = await presignPost({
-          target,
-          bucket: opts.bucket,
-          key,
-          maxBytes: opts.maxBytes,
-          contentTypePrefix: mime, // always sign the real detected type, never the bare --content-type prefix
-          ttlSeconds: 10 * 60,
-        });
+        //     R2 does not support presigned POST forms, so it gets a PUT. A PUT cannot bound size: the local check above
+        //     and the HEAD check below do.
+        const ttlSeconds = 10 * 60;
+        const signed =
+          target.backend === "r2"
+            ? await presignPut({ target, bucket: opts.bucket, key, contentType: mime, ttlSeconds })
+            : await presignPost({
+                target,
+                bucket: opts.bucket,
+                key,
+                maxBytes: opts.maxBytes,
+                contentTypePrefix: mime, // always sign the real detected type, never the bare --content-type prefix
+                ttlSeconds,
+              });
 
-        // (3) Upload via the signed POST form (direct-to-bucket; no bytes through a server — O-08).
+        // (3) Upload via the signed form or URL (direct-to-bucket; no bytes through a server — O-08).
         recordToolCall();
         // Record the key BEFORE the upload: if a later step fails, the log still says where the object is.
-        setAudit({ key, backend: target.backend, signedUrlTtlSeconds: post.expiresInSeconds });
-        const form = new FormData();
-        for (const [k, v] of Object.entries(post.fields)) form.append(k, v);
-        const ext = safeExtension(file);
-        form.append("file", new Blob([new Uint8Array(bytes)], { type: mime }), `upload${ext}`);
-        const res = await fetch(post.url, { method: "POST", body: form });
+        setAudit({ key, backend: target.backend, signedUrlTtlSeconds: signed.expiresInSeconds });
+        let res: Response;
+        if (signed.method === "PUT") {
+          res = await fetch(signed.url, { method: "PUT", headers: signed.signedHeaders, body: new Uint8Array(bytes) });
+        } else {
+          const form = new FormData();
+          for (const [k, v] of Object.entries(signed.fields)) form.append(k, v);
+          const ext = safeExtension(file);
+          form.append("file", new Blob([new Uint8Array(bytes)], { type: mime }), `upload${ext}`);
+          res = await fetch(signed.url, { method: "POST", body: form });
+        }
         if (!(res.status === 200 || res.status === 201 || res.status === 204)) {
           const body = await res.text().catch(() => "");
-          fail(`upload POST failed with HTTP ${res.status}: ${body.slice(0, 300)}`, "UPLOAD_FAILED");
+          fail(`upload ${signed.method} failed with HTTP ${res.status}: ${body.slice(0, 300)}`, "UPLOAD_FAILED");
         }
 
         // (4) HEAD re-validate size server-side — the load-bearing gate (works even where POST policy
@@ -83,7 +97,7 @@ export function registerUpload(program: Command): void {
           ),
         );
         const serverSize = head.ContentLength ?? -1;
-        setAudit({ key, sizeBytes: serverSize, backend: target.backend, signedUrlTtlSeconds: post.expiresInSeconds });
+        setAudit({ key, sizeBytes: serverSize, backend: target.backend, signedUrlTtlSeconds: signed.expiresInSeconds });
 
         if (serverSize < 0) {
           fail("HEAD re-validation could not read ContentLength — refusing to confirm the upload", "HEAD_FAILED");

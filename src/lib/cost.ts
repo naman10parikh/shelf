@@ -56,7 +56,7 @@ export function estimateCost(egressGb: number, storageGb: number): CostEstimate 
   const cheaper = r2.totalUsdMo <= s3.totalUsdMo ? "r2" : "s3";
   const flipNote =
     egressGb <= 0
-      ? "egress ≈ 0 → R2's zero-egress benefit is UNUSED; you'd pay R2's ~2.5× storage premium for nothing. For cold/archival prefer B2/Wasabi or S3 Glacier/IA (O-05/P-26)."
+      ? "egress ≈ 0 → R2's zero-egress benefit is UNUSED; you'd pay R2's ~2.5× storage premium over B2/Wasabi for nothing. For cold/archival prefer B2/Wasabi or S3 Glacier/IA (O-05/P-26)."
       : `egress-driven: R2's $0 egress saves ~$${(s3.egressUsd - r2.egressUsd).toFixed(2)}/mo here. But R2 is the WRONG default for write-heavy (Class A $4.50/M, P-25), event-driven (no S3 events), and cold/archival (O-05).`;
   return {
     r2,

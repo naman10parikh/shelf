@@ -13,7 +13,7 @@ import { resolveTarget, presignPost, presignPut, presignGet } from "../lib/presi
 const MINUTE = 60;
 
 /** Read a whole positive number. parseInt would sign "5MB" as 5 bytes and "15m" as 15 seconds. */
-function wholeNumber(flag: string, unit: string): (v: string) => number {
+export function wholeNumber(flag: string, unit: string): (v: string) => number {
   return (v) => {
     const n = Number(v);
     if (!Number.isInteger(n) || n <= 0) fail(`${flag} must be a whole number of ${unit}, got '${v}'`, "BAD_NUMBER");
