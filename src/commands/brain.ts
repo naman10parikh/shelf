@@ -26,7 +26,7 @@ export function registerBrain(program: Command): void {
       const query = queryParts.join(" ");
       await withRun("brain", [query], async () => {
         // Always ask the engine for JSON; we re-render for human mode so output is consistent.
-        const proc = spawnSync("node", [ENGINE, query, "--limit", String(opts.limit), "--json"], {
+        const proc = spawnSync(process.execPath, [ENGINE, query, "--limit", String(opts.limit), "--json"], {
           encoding: "utf8",
         });
         if (proc.status !== 0) {

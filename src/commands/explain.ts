@@ -36,8 +36,10 @@ export function registerExplain(program: Command): void {
           // Known-id shape but not found — fall through to search so we still teach something.
         }
         // Free-text (or unmatched id) → BM25 top hits.
-        const proc = spawnSync("node", [ENGINE, query, "--limit", "3", "--json"], { encoding: "utf8" });
-        const parsed = proc.status === 0 ? (JSON.parse(proc.stdout) as { results: Array<{ node: string; file: string; heading: string }> }) : { results: [] };
+        const proc = spawnSync(process.execPath, [ENGINE, query, "--limit", "3", "--json"], { encoding: "utf8" });
+        // A search that failed is not a search that found nothing.
+        if (proc.status !== 0) throw new Error(`brain search failed: ${proc.stderr?.trim() || proc.error?.message || `engine exited ${proc.status}`}`);
+        const parsed = JSON.parse(proc.stdout) as { results: Array<{ node: string; file: string; heading: string }> };
         const top = parsed.results[0];
         if (top) {
           const section = findSectionByHeading(top.file, top.heading);
@@ -70,6 +72,12 @@ function findSection(id: string): Section | null {
       if (m && headingMatchesId(m[1] ?? "", id)) {
         return { file: `brain/${file}`, heading: m[1] ?? "", body: collectBody(lines, i) };
       }
+      // V- entries are bullets ("- **V-04 — ..."), not headings: each runs to the next entry, heading or rule.
+      const v = line.match(/^- \*\*(V-\d+ .*)$/);
+      if (v && headingMatchesId(v[1] ?? "", id)) {
+        const end = lines.findIndex((l, j) => j > i && /^(#|---|- \*\*V-)/.test(l));
+        return { file: `brain/${file}`, heading: v[1] ?? "", body: lines.slice(i + 1, end === -1 ? undefined : end).join("\n").trim() };
+      }
     }
   }
   return null;
@@ -99,6 +107,8 @@ function headingMatchesId(heading: string, id: string): boolean {
   if (normId.startsWith("DISPUTE")) return h.startsWith(normId);
   // "P-01 — ..." / "SCENARIO 6 — ..." (S6) / "O-14 — ..." / "V-12 ..."
   if (/^S\d+$/.test(normId)) return new RegExp(`^SCENARIO\\s+${normId.slice(1)}\\b`).test(h);
+  // The heading is "JTBD 3 — ..."; the ID is JTBD-3.
+  if (/^JTBD-\d+$/.test(normId)) return new RegExp(`^JTBD\\s+${normId.slice(5)}\\b`).test(h);
   return h.startsWith(normId + " ") || h.startsWith(normId + " —") || h.startsWith(normId + "—");
 }
 

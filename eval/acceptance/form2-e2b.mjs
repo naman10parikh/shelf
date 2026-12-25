@@ -84,7 +84,7 @@ async function main() {
   const tarballBytes = readFileSync(tarballPath);
 
   const R2_ENDPOINT =
-    process.env.R2_ENDPOINT ?? `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`;
+    process.env.R2_ENDPOINT || `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`;
   const BUCKET = process.env.R2_BUCKET;
   const fixturesHello = readFileSync(resolve(REPO_ROOT, "eval", "fixtures", "hello.png"));
   const fixturesFake = readFileSync(resolve(REPO_ROOT, "eval", "fixtures", "fake.png"));

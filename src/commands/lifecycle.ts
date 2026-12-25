@@ -93,14 +93,18 @@ export function registerLifecycle(program: Command): void {
           return;
         }
         recordToolCall();
-        const proc = spawnSync("rclone", ["backend", "list-multipart-uploads", `${remote}:${opts.bucket}`], { encoding: "utf8" });
+        // A bucket full of orphans lists past spawnSync's 1 MiB default, which would kill rclone mid-listing.
+        const proc = spawnSync("rclone", ["backend", "list-multipart-uploads", `${remote}:${opts.bucket}`], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
         if (proc.error || proc.status !== 0) {
           note(`rclone not available or failed: ${proc.error?.message ?? proc.stderr?.trim() ?? `exit ${proc.status}`}`);
           emit({
             ok: false,
             bucket: opts.bucket,
             remote,
-            reason: "rclone unavailable",
+            reason:
+              (proc.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT"
+                ? "rclone unavailable"
+                : `rclone failed: ${proc.error?.message ?? (proc.stderr.trim() || `exit ${proc.status}`)}`,
             howto: `rclone backend list-multipart-uploads ${remote}:${opts.bucket}`,
           });
           return;

@@ -6,11 +6,20 @@
 
 import type { Command } from "commander";
 import { z } from "zod";
-import { emit, note, failFrom } from "../lib/output.js";
+import { emit, note, failFrom, fail } from "../lib/output.js";
 import { withRun } from "../lib/observability.js";
 import { resolveTarget, presignPost, presignPut, presignGet } from "../lib/presigner.js";
 
 const MINUTE = 60;
+
+/** Read a whole positive number. parseInt would sign "5MB" as 5 bytes and "15m" as 15 seconds. */
+function wholeNumber(flag: string, unit: string): (v: string) => number {
+  return (v) => {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n <= 0) fail(`${flag} must be a whole number of ${unit}, got '${v}'`, "BAD_NUMBER");
+    return n;
+  };
+}
 
 const PresignUploadJson = z.object({
   method: z.enum(["POST", "PUT"]),
@@ -33,9 +42,9 @@ export function registerPresign(program: Command): void {
     .description("mint a presigned POST policy (default; size+type bounded) or PUT (--put)")
     .requiredOption("--bucket <bucket>", "target bucket")
     .requiredOption("--key <key>", "object key")
-    .option("--max-bytes <n>", "max upload size in bytes (POST policy enforces this)", (v) => parseInt(v, 10), 25 * 1024 * 1024)
+    .option("--max-bytes <n>", "max upload size in bytes (POST policy enforces this)", wholeNumber("--max-bytes", "bytes"), 25 * 1024 * 1024)
     .option("--content-type <prefix>", "content-type (POST: enforced as starts-with prefix, e.g. image/)")
-    .option("--ttl <seconds>", "URL TTL in seconds", (v) => parseInt(v, 10), 15 * MINUTE)
+    .option("--ttl <seconds>", "URL TTL in seconds", wholeNumber("--ttl", "seconds"), 15 * MINUTE)
     .option("--put", "use presigned PUT instead of POST policy (CANNOT bound size — P-01)", false)
     .action(async (opts: { bucket: string; key: string; maxBytes: number; contentType?: string; ttl: number; put: boolean }) => {
       await withRun("presign upload", ["--bucket", opts.bucket, "--key", opts.key], async ({ setAudit }) => {
@@ -74,7 +83,7 @@ export function registerPresign(program: Command): void {
     .description("mint a short-TTL presigned GET URL (a bearer capability — O-15)")
     .requiredOption("--bucket <bucket>", "source bucket")
     .requiredOption("--key <key>", "object key")
-    .option("--ttl <seconds>", "URL TTL in seconds", (v) => parseInt(v, 10), 5 * MINUTE)
+    .option("--ttl <seconds>", "URL TTL in seconds", wholeNumber("--ttl", "seconds"), 5 * MINUTE)
     .action(async (opts: { bucket: string; key: string; ttl: number }) => {
       await withRun("presign get", ["--bucket", opts.bucket, "--key", opts.key], async ({ setAudit }) => {
         const target = resolveTarget();

@@ -5,6 +5,8 @@
 // One source of truth: the command file and the MCP tool both import estimateCost() so the flip-math and
 // the O-28 caveat never drift between surfaces.
 
+import { fail } from "./output.js";
+
 // Directional list prices (USD), June-2026 snapshot — MECHANISM is gospel, NUMBERS are directional (O-28).
 // Re-verify against the provider pricing page before betting prod; the RSI loop (E4) drift-watches these.
 export const PRICING = {
@@ -63,6 +65,15 @@ export function estimateCost(egressGb: number, storageGb: number): CostEstimate 
     flipNote,
     caveat: "Numbers are directional (O-28) — re-verify the live pricing page before betting prod.",
   };
+}
+
+/** Read an amount of GB from a flag. parseFloat would read "5,000" as 5 and size the bill 1000 times too small. */
+export function parseGb(v: string): number {
+  const n = Number(v);
+  if (v.trim() === "" || !Number.isFinite(n) || n < 0) {
+    fail(`'${v}' is not an amount of GB. Use a plain number, such as 5000`, "BAD_NUMBER");
+  }
+  return n;
 }
 
 function round(n: number): number {

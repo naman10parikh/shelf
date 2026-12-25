@@ -8,7 +8,7 @@
 import type { Command } from "commander";
 import { emit, failFrom, fail } from "../lib/output.js";
 import { withRun } from "../lib/observability.js";
-import { estimateCost, type ProviderBill } from "../lib/cost.js";
+import { estimateCost, parseGb, type ProviderBill } from "../lib/cost.js";
 
 // Pricing + bill() + the flip-math live in src/lib/cost.ts (one source of truth, shared with the MCP
 // `estimate_cost` tool). MECHANISM is gospel, NUMBERS are directional (O-28); the RSI loop drift-watches.
@@ -19,8 +19,8 @@ export function registerCost(program: Command): void {
   cost
     .command("estimate")
     .description("egress-first bill estimate + the R2-vs-S3 flip math (mechanism-confident, number-cautious)")
-    .requiredOption("--egress-gb <n>", "monthly egress in GB (the number that actually drives the bill)", (v) => parseFloat(v))
-    .requiredOption("--storage-gb <n>", "stored data in GB", (v) => parseFloat(v))
+    .requiredOption("--egress-gb <n>", "monthly egress in GB (the number that actually drives the bill)", (v) => parseGb(v))
+    .requiredOption("--storage-gb <n>", "stored data in GB", (v) => parseGb(v))
     .option("--provider <p>", "focus a single provider (r2|s3); default shows both + the flip", (v) => v.toLowerCase())
     .action(async (opts: { egressGb: number; storageGb: number; provider?: string }) => {
       await withRun("cost estimate", [String(opts.egressGb), String(opts.storageGb)], async () => {

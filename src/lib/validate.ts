@@ -167,6 +167,16 @@ function readJpegDimensions(buf: Buffer): { width: number; height: number } | nu
       continue;
     }
     const marker = buf[offset + 1];
+    // Any marker may be preceded by 0xFF fill bytes. Decoders skip them, so we must too.
+    if (marker === 0xff) {
+      offset += 1;
+      continue;
+    }
+    // A stuffed 00, TEM (01) and RST0..RST7 (D0..D7) have no length field to jump over.
+    if (marker === 0x00 || marker === 0x01 || (marker !== undefined && marker >= 0xd0 && marker <= 0xd7)) {
+      offset += 2;
+      continue;
+    }
     // SOF0..SOF15 (excluding DHT/JPG/DAC at C4/C8/CC) carry frame dimensions.
     if (marker !== undefined && marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
       const height = buf.readUInt16BE(offset + 5);
