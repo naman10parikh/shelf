@@ -254,6 +254,8 @@ async function ask() {
   out.innerHTML = `<span class="loading">Asking shelf…</span>`;
   try {
     const r = await getJson(`/api/explain-text?q=${encodeURIComponent(q)}`);
+    // No match at all comes back as {query,results:[]} — say so, never label it a match.
+    if (Array.isArray(r.results) && !r.results.length) { out.innerHTML = `<span class="empty">No brain entry found for "${esc(q)}".</span>` + boundaryNote(); return; }
     // `shelf explain` returns either {id,file,heading,body} (id match) or
     // {query,matched,file,heading,body,alternatives} (free-text). Render both shapes.
     const label = r.id || r.matched || (r.query ? "top match" : "");

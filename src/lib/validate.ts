@@ -51,6 +51,11 @@ export async function validateBytes(bytes: Buffer, opts: ValidateOptions = {}): 
   const maxPixels = opts.maxPixels ?? DEFAULTS.maxPixels;
   const maxRatio = opts.maxRatio ?? DEFAULTS.maxRatio;
 
+  // A NaN cap (a flag that did not parse) compares false with everything, which would switch the cap off.
+  for (const [name, cap] of Object.entries({ maxBytes, maxPixels, maxRatio })) {
+    if (Number.isNaN(cap)) reasons.push(`${name} is not a number, so this cap cannot be checked`);
+  }
+
   const sizeBytes = bytes.length;
 
   // (1) Size cap — first line of defense (O-13).

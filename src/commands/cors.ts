@@ -30,8 +30,10 @@ export function registerCors(program: Command): void {
           configured = Array.isArray(res.CORSRules) && res.CORSRules.length > 0;
         } catch (err) {
           // NoSuchCORSConfiguration is the common R2/S3 "you never set CORS" signal — surface it, not fail.
+          // Any other error (AccessDenied, NoSuchBucket, network) means we could not read the rules: fail loudly.
+          if ((err as { name?: string }).name !== "NoSuchCORSConfiguration") throw err;
           const message = err instanceof Error ? err.message : String(err);
-          note(`no CORS configuration found (or unreadable): ${message}. R2 has NO default CORS — you MUST set it (O-22).`);
+          note(`no CORS configuration found: ${message}. R2 has NO default CORS — you MUST set it (O-22).`);
         }
         if (!configured) {
           note(`set a CORS policy allowing your upload origin + methods (PUT/POST/GET) + headers, then test the OPTIONS preflight on Safari/iOS too (S9).`);

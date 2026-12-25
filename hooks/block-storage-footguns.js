@@ -41,7 +41,7 @@
  *       "command": "node \"$CLAUDE_PROJECT_DIR/hooks/block-storage-footguns.js\"" }] }]
  */
 
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { argv, env } from "node:process";
 import { pathToFileURL } from "node:url";
@@ -214,8 +214,16 @@ export async function main() {
   // Clean → exit 0 (default), no output needed.
 }
 
-// Run when invoked directly (not when imported by a test).
-const isMain = import.meta.url === pathToFileURL(argv[1] ?? "").href;
+// Run when invoked directly (not when imported by a test). import.meta.url is always the real path, so
+// resolve argv[1] too: through a symlink the two differ and the gate would silently allow everything.
+function entryPath() {
+  try {
+    return realpathSync(argv[1] ?? "");
+  } catch {
+    return argv[1] ?? ""; // Intentionally silent: an unresolvable argv[1] falls back to the raw path.
+  }
+}
+const isMain = import.meta.url === pathToFileURL(entryPath()).href;
 if (isMain) {
   main().catch((e) => {
     // Fail OPEN on an internal hook error (never wedge the agent on a hook bug),
