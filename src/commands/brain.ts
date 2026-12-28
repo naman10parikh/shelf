@@ -11,6 +11,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { emit, failFrom, fail, isJsonMode } from "../lib/output.js";
 import { withRun } from "../lib/observability.js";
+import { wholeNumber } from "./presign.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // dist/commands/brain.js → repo root is two levels up.
@@ -21,7 +22,7 @@ export function registerBrain(program: Command): void {
   program
     .command("brain <query...>")
     .description("BM25 ranked search over the expertise brain (brain/*.md) — returns the matched S-/P-/O- node")
-    .option("--limit <n>", "max results", (v) => parseInt(v, 10), 5)
+    .option("--limit <n>", "max results", wholeNumber("--limit", "results"), 5)
     .action(async (queryParts: string[], opts: { limit: number }) => {
       const query = queryParts.join(" ");
       await withRun("brain", [query], async () => {

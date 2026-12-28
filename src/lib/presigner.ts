@@ -12,6 +12,10 @@ import { S3Client, GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { ShelfError } from "./output.js";
+import { assertSafeKey, hasDotStep } from "./keys.js";
+
+/** The hard cap on any SigV4 signature (P-04). The SDK refuses a longer link, but signs a longer form without a word. */
+const MAX_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 // Mirrors @aws-sdk/s3-presigned-post's internal `Conditions` type (not re-exported from the package index
 // as of 3.726). Keep in lockstep with the SDK: EqualCondition | StartsWithCondition | ContentLengthRange.
@@ -144,6 +148,10 @@ export async function presignPost(args: {
   ttlSeconds: number;
 }): Promise<PresignPostResult> {
   const { target, bucket, key, maxBytes, ttlSeconds } = args;
+  assertSafeKey(key);
+  if (ttlSeconds > MAX_TTL_SECONDS) {
+    throw new ShelfError(`a signed form works for at most 7 days (${MAX_TTL_SECONDS} seconds), got ${ttlSeconds}`, "BAD_NUMBER");
+  }
   const conditions: PostCondition[] = [["content-length-range", 0, maxBytes]];
   if (args.contentTypePrefix) {
     conditions.push(["starts-with", "$Content-Type", args.contentTypePrefix]);
@@ -187,6 +195,7 @@ export async function presignPut(args: {
   ttlSeconds: number;
 }): Promise<PresignPutResult> {
   const { target, bucket, key, ttlSeconds } = args;
+  assertSafeKey(key);
   const cmd = new PutObjectCommand({
     Bucket: bucket,
     Key: key,
@@ -223,6 +232,9 @@ export async function presignGet(args: {
   ttlSeconds: number;
 }): Promise<PresignGetResult> {
   const { target, bucket, key, ttlSeconds } = args;
+  if (hasDotStep(key)) {
+    throw new ShelfError(`no link can open '${key}': browsers and fetch drop a '.' or '..' step, so S3 answers 403`, "UNSAFE_KEY");
+  }
   const cmd = new GetObjectCommand({ Bucket: bucket, Key: key });
   const url = await getSignedUrl(target.client, cmd, { expiresIn: ttlSeconds });
   return {

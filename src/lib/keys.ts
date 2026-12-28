@@ -7,9 +7,6 @@
 import { randomBytes } from "node:crypto";
 import { extname, basename } from "node:path";
 
-/** Characters allowed in a sanitized key segment (defense-in-depth even though we generate random keys). */
-const SAFE_SEGMENT = /^[a-zA-Z0-9._-]+$/;
-
 /**
  * Generate a random, immutable object key. Optionally preserve the (sanitized, lowercased) extension so
  * the safe-serve layer can still force a correct Content-Type — but the BODY of the key is random, never
@@ -43,15 +40,21 @@ export function normalizePrefix(prefix: string): string {
   return trimmed ? `${trimmed}/` : "";
 }
 
+/** True when a step of the key is "." or "..". Browsers and fetch drop these from a link, so it asks for another key. */
+export function hasDotStep(key: string): boolean {
+  return key.split("/").some((step) => step === "." || step === "..");
+}
+
 /**
  * Reject a caller-supplied key that would be a P-12 footgun: traversal, or a raw user filename. We don't
  * forbid explicit keys (agents legitimately set deterministic keys for tests), but we DO block traversal.
  */
 export function assertSafeKey(key: string): void {
+  if (key === "") throw new Error("object key must not be empty");
   if (key.includes("..")) throw new Error(`unsafe object key (contains '..'): ${key}`);
+  if (hasDotStep(key)) throw new Error(`unsafe object key (a '.' step, which browsers drop from a link): ${key}`);
+  // S3 swaps this for the client's file name, and the SDK then signs every key that starts the same way.
+  if (key.includes("${filename}")) throw new Error(`unsafe object key (S3 replaces \${filename} with the client's file name): ${key}`);
   if (key.startsWith("/")) throw new Error(`object key must not start with '/': ${key}`);
-  const last = key.split("/").pop() ?? key;
-  if (last !== "" && !SAFE_SEGMENT.test(last) && /[\x00-\x1f]/.test(last)) {
-    throw new Error(`object key contains control characters: ${key}`);
-  }
+  if (/[\x00-\x1f\x7f]/.test(key)) throw new Error(`object key contains control characters: ${key}`);
 }

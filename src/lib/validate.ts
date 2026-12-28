@@ -65,7 +65,10 @@ export async function validateBytes(bytes: Buffer, opts: ValidateOptions = {}): 
 
   // (2) SVG / HTML refusal — these are XML/HTML DOCUMENTS, not images. file-type does NOT sniff text
   //     formats, so we MUST detect them by content (P-07's spoof = an .html renamed .png; P-09 = SVG).
-  const head = bytes.subarray(0, 2048).toString("utf8");
+  //     An XML file is read whole: its <svg> can sit past the first 2 KB, or be in UTF-16 (a zero byte per letter).
+  const ft = await fileTypeFromBuffer(bytes).catch(() => undefined); // it throws on a cut-off file: that is no known type
+  const whole = ft?.ext === "xml" && sizeBytes <= maxBytes;
+  const head = whole ? bytes.toString("latin1").replaceAll("\0", "") : bytes.subarray(0, 2048).toString("utf8");
   if (looksLikeSvg(head)) {
     reasons.push("SVG from untrusted input is refused (XML document → stored XSS + SSRF; O-10/P-09). Rasterize-and-discard in a sandbox if you must accept it.");
     return done(false, null, null, sizeBytes, reasons);
@@ -76,7 +79,6 @@ export async function validateBytes(bytes: Buffer, opts: ValidateOptions = {}): 
   }
 
   // (3) Magic-byte type detection — the source of truth, NOT the client extension (O-02 / P-07).
-  const ft = await fileTypeFromBuffer(bytes);
   const detectedType = ft?.ext ?? null;
   const detectedMime = ft?.mime ?? null;
 
@@ -106,8 +108,10 @@ export async function validateBytes(bytes: Buffer, opts: ValidateOptions = {}): 
     return done(reasons.length === 0, detectedType, detectedMime, sizeBytes, reasons, width, height);
   }
 
-  // An image whose size cannot be read must not skip the caps in silence.
-  if (detectedType === "webp" || detectedType === "avif") {
+  // An image whose size cannot be read must not skip the caps in silence. A type that readDimensions does not read
+  // (heic, bmp) is refused only when the caller named a cap.
+  const capNamed = opts.maxPixels !== undefined || opts.maxRatio !== undefined;
+  if (SIZED_TYPES.includes(detectedType) || (capNamed && detectedMime?.startsWith("image/"))) {
     reasons.push(`could not read the pixel size of this ${detectedType}, so the pixel and ratio caps cannot be checked`);
   }
 
@@ -130,12 +134,16 @@ function done(
 }
 
 function looksLikeSvg(head: string): boolean {
-  return /<\s*svg[\s>]/i.test(head) || /<\?xml[^>]*>\s*<!doctype\s+svg/i.test(head);
+  // The tag may carry a namespace prefix (<s:svg>). [^<>] keeps the second pattern fast on a long file.
+  return /<\s*(?:[\w.-]+:)?svg[\s/>]/i.test(head) || /<\?xml[^<>]*>\s*<!doctype\s+svg/i.test(head);
 }
 
 function looksLikeHtml(head: string): boolean {
   return /<!doctype\s+html/i.test(head) || /<\s*html[\s>]/i.test(head) || /<\s*script[\s>]/i.test(head);
 }
+
+/** The types readDimensions reads. */
+const SIZED_TYPES = ["png", "apng", "gif", "jpg", "webp", "avif"];
 
 /**
  * Read image dimensions from header bytes for the common raster formats — no native `sharp` dependency
@@ -144,16 +152,8 @@ function looksLikeHtml(head: string): boolean {
  */
 export function readDimensions(buf: Buffer, type: string): { width: number; height: number } | null {
   try {
-    if (type === "png") {
-      // PNG: width/height are big-endian uint32 at offsets 16 and 20 (after the 8-byte sig + IHDR len/type).
-      if (buf.length < 24) return null;
-      return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
-    }
-    if (type === "gif") {
-      // GIF: width/height are little-endian uint16 at offsets 6 and 8.
-      if (buf.length < 10) return null;
-      return { width: buf.readUInt16LE(6), height: buf.readUInt16LE(8) };
-    }
+    if (type === "png" || type === "apng") return readPngDimensions(buf);
+    if (type === "gif") return readGifDimensions(buf);
     if (type === "jpg" || type === "jpeg") {
       return readJpegDimensions(buf);
     }
@@ -163,6 +163,44 @@ export function readDimensions(buf: Buffer, type: string): { width: number; heig
   } catch {
     return null;
   }
+}
+
+/** PNG: the IHDR chunk holds the size. It belongs first and alone, but some decoders open a later one, so take the largest. */
+function readPngDimensions(buf: Buffer): { width: number; height: number } | null {
+  let width = 0;
+  let height = 0;
+  for (let at = 8; at + 16 <= buf.length; at += 12 + buf.readUInt32BE(at)) {
+    const type = buf.toString("latin1", at + 4, at + 8);
+    if (type === "IDAT") break; // the pixels start here
+    if (type === "IHDR") {
+      width = Math.max(width, buf.readUInt32BE(at + 8));
+      height = Math.max(height, buf.readUInt32BE(at + 12));
+    }
+  }
+  return width && height ? { width, height } : null;
+}
+
+/** GIF: the screen size is at offset 6, but a frame may reach past the screen, and decoders open the whole frame. */
+function readGifDimensions(buf: Buffer): { width: number; height: number } {
+  let width = buf.readUInt16LE(6);
+  let height = buf.readUInt16LE(8);
+  const colorTable = (flags: number): number => (flags & 0x80 ? 3 * 2 ** ((flags & 7) + 1) : 0);
+  let at = 13 + colorTable(buf.readUInt8(10));
+  while (at < buf.length && buf[at] !== 0x3b) {
+    if (buf[at] === 0x2c) {
+      width = Math.max(width, buf.readUInt16LE(at + 1) + buf.readUInt16LE(at + 5));
+      height = Math.max(height, buf.readUInt16LE(at + 3) + buf.readUInt16LE(at + 7));
+      at += 11 + colorTable(buf.readUInt8(at + 9));
+    } else if (buf[at] === 0x21) {
+      at += 2;
+    } else {
+      at += 1; // a stray byte between blocks: decoders skip it
+      continue;
+    }
+    while (buf[at]) at += 1 + buf.readUInt8(at); // data blocks, up to an empty one
+    at += 1;
+  }
+  return { width, height };
 }
 
 /** WebP: the first chunk (at offset 12) is VP8X, VP8L or VP8, and each one stores the size its own way. */

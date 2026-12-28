@@ -46,4 +46,22 @@ describe("presign numbers", () => {
     expect(policy.conditions[0]).toEqual(["content-length-range", 0, 5000000]);
     expect(policy.expiresInSeconds).toBe(60);
   });
+
+  it("refuses a form that would outlive its signature", async () => {
+    await expect(presign("upload", "--ttl", "2592000")).rejects.toThrow("at most 7 days");
+  });
+});
+
+describe("presign keys", () => {
+  it("refuses a key that would let the client pick the name, or that no link can open", async () => {
+    await expect(presign("upload", "--key", "uploads/${filename}")).rejects.toThrow("client's file name");
+    await expect(presign("upload", "--put", "--key", "a\nb/c.png")).rejects.toThrow("control characters");
+    await expect(presign("upload", "--key", "")).rejects.toThrow("must not be empty");
+    for (const sub of ["upload", "get"]) await expect(presign(sub, "--key", "./photo.png")).rejects.toThrow("browsers");
+  });
+
+  it("still signs a link to a name with two dots in it", async () => {
+    await presign("get", "--key", "v1..2.pdf");
+    expect(JSON.parse(out).url).toContain("/demo/v1..2.pdf?");
+  });
 });

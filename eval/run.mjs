@@ -138,7 +138,7 @@ async function main() {
   }
 
   const out = { levels: {} };
-  let overallPass = true;
+  let overallPass = [0, 1, 2, 3].includes(level); // an unknown level runs nothing, and nothing is not a pass
 
   if (level === 0 || level === 1) {
     const r1 = runL1();

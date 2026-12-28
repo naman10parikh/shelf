@@ -9,6 +9,7 @@ import { writeFile } from "node:fs/promises";
 import { emit, failFrom, fail } from "../lib/output.js";
 import { withRun } from "../lib/observability.js";
 import { resolveTarget, presignGet } from "../lib/presigner.js";
+import { wholeNumber } from "./presign.js";
 
 export function registerGet(program: Command): void {
   program
@@ -16,7 +17,7 @@ export function registerGet(program: Command): void {
     .description("fetch an object via a signed URL (the round-trip read side)")
     .requiredOption("--bucket <bucket>", "source bucket")
     .option("--out <path>", "write bytes to this path (otherwise reports size only)")
-    .option("--ttl <seconds>", "signed-URL TTL", (v) => parseInt(v, 10), 300)
+    .option("--ttl <seconds>", "signed-URL TTL", wholeNumber("--ttl", "seconds"), 300)
     .action(async (key: string, opts: { bucket: string; out?: string; ttl: number }) => {
       await withRun("get", [key, "--bucket", opts.bucket], async ({ setAudit, recordToolCall }) => {
         const target = resolveTarget();
