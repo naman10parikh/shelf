@@ -1,6 +1,6 @@
 // properties.test.ts: rules for any input, on seeded random inputs. A broken rule prints its input. The 30 s limits are for a busy machine.
 
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { Command, type Option } from "commander";
 import { S3Client } from "@aws-sdk/client-s3";
 import { registerBrain } from "./commands/brain.js";
@@ -12,6 +12,7 @@ import { registerMigrate } from "./commands/migrate.js";
 import { registerPresign } from "./commands/presign.js";
 import { registerUpload } from "./commands/upload.js";
 import { registerValidate } from "./commands/validate.js";
+import { setJsonMode } from "./lib/output.js";
 import { presignGet, presignPost, presignPut } from "./lib/presigner.js";
 import { validateBytes } from "./lib/validate.js";
 
@@ -39,24 +40,29 @@ const ispe = (w: number, h: number): Buffer => box("ispe", be(0), be(w), be(h));
 const PICTURES: Record<string, (w: number, h: number, small: boolean) => Buffer> = {
   png: (w, h, small) => all(raw("\x89PNG\r\n\x1a\n"), small ? ihdr(1, 1) : raw(""), ihdr(w, h), chunk(pick(["tEXt", "acTL"]), junk()), chunk("IDAT", junk())),
   gif: (w, h, small) => all(raw("GIF89a"), le(small ? 1 : w), le(small ? 1 : h), raw("\0\0\0!\xfe\x02hi\0"), frame(1, 1), frame(w, h), raw(";")),
-  jpg: (w, h) => all(raw("\xff\xd8"), segment(0xe0, raw("JFIF\0")), padding(), padding(), sof(w, h), segment(0xda, junk())),
+  jpg: (w, h, small) => all(raw("\xff\xd8"), segment(0xe0, raw("JFIF\0")), padding(), small ? sof(1, 1) : padding(), sof(w, h), segment(0xda, junk())),
   brokenJpg: (w, h) => all(raw("\xff\xd8\xff\xe5\0\0"), sof(w, h), segment(0xda, junk())), // decoders skip the empty segment
   vp8x: (w, h) => webp("VP8X", all(be(0), le(w - 1, 3), le(h - 1, 3))),
   vp8l: (w, h) => webp("VP8L", all(raw("/"), le(w - 1 + (h - 1) * 16384, 4))),
   vp8: (w, h) => webp("VP8 ", all(raw("\0\0\0\x9d\x01*"), le(w), le(h))),
   avif: (w, h, small) => all(box("ftyp", raw("avif\0\0\0\0avifmif1")), box("meta", be(0), box("iprp", box("ipco", small ? ispe(1, 1) : raw(""), ispe(w, h))))),
+  heic: (w, h, small) => all(box("ftyp", raw("heic\0\0\0\0mif1heic")), box("meta", be(0), box("iprp", box("ipco", small ? ispe(1, 1) : raw(""), ispe(w, h))))),
+  bmp: (w, h) => all(raw("BM"), be(0, 8), le(54, 4), le(40, 4), le(w, 4), pick([le(h, 4), le(2 ** 32 - h, 4)]), le(1), le(24), junk()), // a height below zero means top to bottom
+  oldBmp: (w, h) => all(raw("BM"), be(0, 8), le(26, 4), le(12, 4), le(w), le(h), le(1), le(24), junk()),
 };
+/** With no cap named, one of these is accepted when its size cannot be read, so it is not cut short here. */
+const UNSIZED = ["heic", "bmp", "oldBmp"];
 
 it("a picture is accepted only at the size it opens at, and only inside every cap", async () => {
   for (let i = 0; i < 1500; i++) {
     const [kind, make] = pick(Object.entries(PICTURES));
     const [w, h, small] = [pick([1, int(1, 300), int(1, 16383)]), pick([1, int(1, 300), int(1, 16383)]), random() < 0.5];
-    const [full, cut] = [make(w, h, small), !small && random() < 0.3];
+    const [full, cut] = [make(w, h, small), !small && !UNSIZED.includes(kind) && random() < 0.3];
     const bytes = cut ? full.subarray(0, int(0, full.length)) : full;
     const maxBytes = pick([undefined, undefined, undefined, full.length, full.length - 1, 0, NaN]);
     const maxPixels = pick([undefined, undefined, undefined, w * h, w * h - 1, 1e6, NaN]);
     const maxRatio = pick([undefined, undefined, undefined, 50, 1.78, NaN]);
-    const r = await validateBytes(bytes, { maxBytes, maxPixels, maxRatio, allow: ["png", "apng", "gif", "jpg", "webp", "avif"] }).catch((e: Error) => ({ ok: true, width: 0, height: 0, reasons: [`threw ${e.message}`] }));
+    const r = await validateBytes(bytes, { maxBytes, maxPixels, maxRatio, allow: ["png", "apng", "gif", "jpg", "webp", "avif", "heic", "bmp"] }).catch((e: Error) => ({ ok: true, width: 0, height: 0, reasons: [`threw ${e.message}`] }));
     const inside = bytes.length <= (maxBytes ?? 25 * 2 ** 20) && w * h <= (maxPixels ?? 5e7) && Math.max(w / h, h / w) <= (maxRatio ?? 50);
     const input = `${kind} ${w}x${h}, caps ${maxBytes} bytes ${maxPixels} px ${maxRatio}:1, hex ${bytes.toString("hex")}: ${r.reasons}`;
     if (r.ok) expect([inside, r.width, r.height], input).toEqual([true, w, h]);
@@ -72,6 +78,51 @@ it("an SVG document is refused, whatever types are allowed", async () => {
     const bytes = pick([Buffer.from(doc), Buffer.from(bom + doc), Buffer.from(bom + doc, "utf16le"), Buffer.from(bom + doc, "utf16le").swap16()]);
     const allow = pick([undefined, ["xml"], ["svg", "xml"], ["png", " XML"]]);
     expect((await validateBytes(bytes, { allow })).ok, `allow ${allow}: ${bytes.toString("latin1")}`).toBe(false);
+  }
+}, 30_000);
+
+it("an XML file that a browser could run a script from is refused, and a plain one is not", async () => {
+  const XHTML = "http://www.w3.org/1999/xhtml";
+  /** The same text with some letters written as character references, which a browser reads as the letters. */
+  const hidden = (s: string): string => [...s].map((c) => (random() < 0.2 ? pick([`&#${c.charCodeAt(0)};`, `&#x${c.charCodeAt(0).toString(16)};`]) : c)).join("");
+  const name = (): string => pick(["a", "h", "x-1", "é", "写真"]);
+  const DOCS: (() => [string, boolean])[] = [
+    () => [`<!DOCTYPE a [<!ENTITY e "${pick(["&#60;", "&#x3c;", "<"])}svg onload='alert(1)'/>">]><a>&e;</a>`, false],
+    () => [`<?xml-stylesheet type="text/xsl" href="${pick(["#s", "https://x.example/s.xsl"])}"?><a/>`, false],
+    () => { const p = name(); return [`<a xmlns:${p}="${hidden(XHTML)}"><${p}:${pick(["script>alert(1)</", "img src='x' onerror='alert(1)'></"])}${p}:script></a>`, false]; },
+    () => { const p = name(); return [`<${p}:svg xmlns:${p}="http://www.w3.org/2000/svg"/>`, false]; },
+    () => [`<${name()}><title>${pick(["Q3 &amp; Q4", "a svg file", "script", "entity", "写真 🙂", "&#233;"])}</title></a>`, true],
+  ];
+  for (let i = 0; i < 1000; i++) {
+    const [body, plain] = pick(DOCS)();
+    const doc = `<?xml version="1.0"?>${pick(["", "\n", `<!--${"x".repeat(int(0, 4000))}-->`])}${body}`;
+    const bytes = pick([Buffer.from(doc), Buffer.from(String.fromCharCode(0xfeff) + doc, "utf16le")]);
+    expect((await validateBytes(bytes, { allow: ["xml"] })).ok, doc).toBe(plain);
+  }
+}, 30_000);
+
+it("a migration plan names exactly the two places asked for and never deletes, or it is refused", async () => {
+  const words = (step: string): string[] => (step.match(/(?:'[^']*'|\\.|[^\s'\\])+/g) ?? []).map((w) => w.replace(/'([^']*)'|\\(.)/g, "$1$2"));
+  const places = ["my-bucket", "b/2026/a b", "b/it's", "b/$HOME", "b/x;y", "b/写真", "b/#1", "", "/", " "];
+  for (let i = 0; i < 1000; i++) {
+    const place = (): string => pick(["s3", "r2", "b2", "S3", ""]) + pick([":", ":", ":", ":", ""]) + pick(places);
+    const from = place();
+    const to = random() < 0.1 ? from + pick(["", "/"]) : place();
+    const named = (p: string): boolean => /^\w+:/.test(p) && p.replace(/^\w+:/, "").replace(/[/ ]/g, "") !== "";
+    const program = new Command().exitOverride();
+    registerMigrate(program);
+    let out = "";
+    const write = vi.spyOn(process.stdout, "write").mockImplementation((s) => ((out += String(s)), true));
+    setJsonMode(true);
+    const ran = await program.parseAsync(["node", "shelf", "migrate", "plan", "--from", from, "--to", to]).then(() => true, () => false);
+    setJsonMode(false);
+    write.mockRestore();
+    const input = JSON.stringify({ from, to });
+    expect(ran, input).toBe(named(from) && named(to) && from.replace(/\/$/, "") !== to.replace(/\/$/, ""));
+    if (!ran) continue;
+    const steps = (JSON.parse(out) as { rcloneSteps: string[] }).rcloneSteps;
+    expect(steps.filter((s) => !s.startsWith("#")).join("\n"), input).not.toMatch(/rclone (sync|move|delete|purge|dedupe)|--delete/);
+    expect(words(steps[0] ?? "").slice(0, 4), input).toEqual(["rclone", "copy", from, to]);
   }
 }, 30_000);
 

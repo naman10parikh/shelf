@@ -63,6 +63,7 @@ export function registerLifecycle(program: Command): void {
               errorCode: name,
               validOn: "AWS S3 / Cloudflare R2 (abort-only rules are accepted there — the correct O-17 shape)",
             });
+            process.exitCode = 1; // the rule is not set, so a script must not read this as done
             return;
           }
           throw err;

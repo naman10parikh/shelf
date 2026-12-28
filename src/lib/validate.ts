@@ -73,6 +73,10 @@ export async function validateBytes(bytes: Buffer, opts: ValidateOptions = {}): 
     reasons.push("SVG from untrusted input is refused (XML document → stored XSS + SSRF; O-10/P-09). Rasterize-and-discard in a sandbox if you must accept it.");
     return done(false, null, null, sizeBytes, reasons);
   }
+  if (whole && looksLikeActiveXml(head)) {
+    reasons.push("XML that a browser can run a script from is refused: it declares an entity or a stylesheet, or it holds SVG or XHTML elements (stored XSS; O-10/P-09).");
+    return done(false, null, null, sizeBytes, reasons);
+  }
   if (looksLikeHtml(head)) {
     reasons.push("file is HTML, not an allowed image type (the classic .html-renamed-.png stored-XSS spoof; O-02/P-07). Validate by magic bytes, never the client extension.");
     return done(false, null, null, sizeBytes, reasons);
@@ -109,7 +113,7 @@ export async function validateBytes(bytes: Buffer, opts: ValidateOptions = {}): 
   }
 
   // An image whose size cannot be read must not skip the caps in silence. A type that readDimensions does not read
-  // (heic, bmp) is refused only when the caller named a cap.
+  // (tiff, ico) is refused only when the caller named a cap.
   const capNamed = opts.maxPixels !== undefined || opts.maxRatio !== undefined;
   if (SIZED_TYPES.includes(detectedType) || (capNamed && detectedMime?.startsWith("image/"))) {
     reasons.push(`could not read the pixel size of this ${detectedType}, so the pixel and ratio caps cannot be checked`);
@@ -135,7 +139,18 @@ function done(
 
 function looksLikeSvg(head: string): boolean {
   // The tag may carry a namespace prefix (<s:svg>). [^<>] keeps the second pattern fast on a long file.
-  return /<\s*(?:[\w.-]+:)?svg[\s/>]/i.test(head) || /<\?xml[^<>]*>\s*<!doctype\s+svg/i.test(head);
+  return /<\s*(?:[^\s<>:/!?]+:)?svg[\s/>]/i.test(head) || /<\?xml[^<>]*>\s*<!doctype\s+svg/i.test(head);
+}
+
+/** An entity can hold a tag that no pattern sees, a stylesheet can write one, and any prefix can stand for SVG or XHTML. */
+function looksLikeActiveXml(xml: string): boolean {
+  if (/<!ENTITY|<\?xml-stylesheet/i.test(xml)) return true;
+  // A browser reads "&#x68;" as "h", in a namespace too.
+  const read = xml.replace(/&#(?:x([0-9a-f]+)|([0-9]+));/gi, (_, hex?: string, dec?: string) => {
+    const code = hex ? Number.parseInt(hex, 16) : Number(dec);
+    return code < 128 ? String.fromCharCode(code) : " ";
+  });
+  return /www\.w3\.org\/(?:1999\/xhtml|2000\/svg)/i.test(read);
 }
 
 function looksLikeHtml(head: string): boolean {
@@ -158,7 +173,8 @@ export function readDimensions(buf: Buffer, type: string): { width: number; heig
       return readJpegDimensions(buf);
     }
     if (type === "webp") return readWebpDimensions(buf);
-    if (type === "avif") return readAvifDimensions(buf);
+    if (type === "avif" || type === "heic") return readAvifDimensions(buf); // the same boxes hold the size
+    if (type === "bmp") return readBmpDimensions(buf);
     return null;
   } catch {
     return null;
@@ -219,7 +235,15 @@ function readWebpDimensions(buf: Buffer): { width: number; height: number } | nu
   return null;
 }
 
-/** AVIF: sizes are in the ispe boxes under meta/iprp/ipco. Tiles and thumbnails have their own, so take the largest. */
+/** BMP: the header length at offset 14 tells the old layout (12) from all later ones. A height below zero means top to bottom. */
+function readBmpDimensions(buf: Buffer): { width: number; height: number } | null {
+  const old = buf.readUInt32LE(14) === 12;
+  const width = old ? buf.readUInt16LE(18) : Math.abs(buf.readInt32LE(18));
+  const height = old ? buf.readUInt16LE(20) : Math.abs(buf.readInt32LE(22));
+  return width && height ? { width, height } : null;
+}
+
+/** AVIF and HEIC: sizes are in the ispe boxes under meta/iprp/ipco. Tiles and thumbnails have their own, so take the largest. */
 function readAvifDimensions(buf: Buffer): { width: number; height: number } | null {
   const sizes: { width: number; height: number }[] = [];
   const walk = (start: number, end: number): void => {
@@ -242,8 +266,10 @@ function readAvifDimensions(buf: Buffer): { width: number; height: number } | nu
   return sizes.sort((a, b) => b.width * b.height - a.width * a.height)[0] ?? null;
 }
 
-/** Scan JPEG segments for an SOF marker carrying height/width. */
+/** Scan JPEG segments for the SOF markers, which carry height/width. There should be one; if there are more, take the largest. */
 function readJpegDimensions(buf: Buffer): { width: number; height: number } | null {
+  let width = 0;
+  let height = 0;
   let offset = 2; // skip SOI (0xFFD8)
   while (offset + 9 < buf.length) {
     if (buf[offset] !== 0xff) {
@@ -256,6 +282,7 @@ function readJpegDimensions(buf: Buffer): { width: number; height: number } | nu
       offset += 1;
       continue;
     }
+    if (marker === 0xd9) break; // the end of the picture: phones put a second one after it
     // A stuffed 00, TEM (01) and RST0..RST7 (D0..D7) have no length field to jump over.
     if (marker === 0x00 || marker === 0x01 || (marker !== undefined && marker >= 0xd0 && marker <= 0xd7)) {
       offset += 2;
@@ -263,13 +290,12 @@ function readJpegDimensions(buf: Buffer): { width: number; height: number } | nu
     }
     // SOF0..SOF15 (excluding DHT/JPG/DAC at C4/C8/CC) carry frame dimensions.
     if (marker !== undefined && marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
-      const height = buf.readUInt16BE(offset + 5);
-      const width = buf.readUInt16BE(offset + 7);
-      return { width, height };
+      height = Math.max(height, buf.readUInt16BE(offset + 5));
+      width = Math.max(width, buf.readUInt16BE(offset + 7));
     }
     const segLen = buf.readUInt16BE(offset + 2);
-    if (segLen < 2) return null;
+    if (segLen < 2) break;
     offset += 2 + segLen;
   }
-  return null;
+  return width && height ? { width, height } : null;
 }

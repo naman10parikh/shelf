@@ -46,7 +46,8 @@ export const WORKLOADS = Object.keys(RECS) as Workload[];
 /** Recommend a backend for a workload, or null if the workload token is unknown. */
 export function pickBackend(workload: string): (BackendRec & { workload: Workload; default: string }) | null {
   const wl = workload as Workload;
-  const rec = RECS[wl];
+  // Only its own names: every object also has a "constructor", which is no workload.
+  const rec = Object.hasOwn(RECS, wl) ? RECS[wl] : undefined;
   if (!rec) return null;
   return { workload: wl, ...rec, default: "R2 is the fleet default but TRAFFIC-AWARE, not dogma (O-05)." };
 }
