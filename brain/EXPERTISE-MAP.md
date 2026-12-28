@@ -297,7 +297,8 @@ patience.
   (`$0.09/GB × total stored`; NixOS faced ~$32K to exit). Source:
   [[raw/field-01-egress-cost-blowups-and-r2-economics.md]] §3, §3b;
   [[raw/field-03-migration-war-stories.md]] §2.
-- **11.3 Use the right tooling.** `rclone sync` = best cross-provider migration CLI. R2 Super Slurper
+- **11.3 Use the right tooling.** `rclone sync` = best cross-provider migration CLI, into an empty
+  destination only: it deletes what the source lacks, so use `rclone copy` when files are there already. R2 Super Slurper
   = managed S3→R2 bulk copy (watch "Invalid upstream credentials" auth snags). Tigris **shadow
   buckets** = best zero-downtime migration *to* Tigris (keep both in sync, cut over by config). Source:
   [[raw/ecosystem-09-agent-operation-clis-mcp.md]] (rclone), [[raw/field-03-migration-war-stories.md]]

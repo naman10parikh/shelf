@@ -96,7 +96,7 @@ output. Every command traces to a brain node.
 | `shelf lifecycle orphans --bucket [--json]` | Find orphaned multiparts via rclone (the invisible bill; `P-24`). |
 | `shelf cost estimate --egress-gb --storage-gb [--provider r2\|s3] [--json]` | Egress-first bill estimate + the R2-vs-S3 flip-math (`O-01`/`O-28`). |
 | `shelf backend pick --workload <hot-public\|write-heavy\|cold\|event-driven\|compliance> [--json]` | Per-workload recommendation + the flip-condition (`O-05`/`O-06`/`S3`). |
-| `shelf migrate plan --from --to [--json]` | rclone migration plan; budgets the one-time exit egress (`O-24`/`S18`/`P-27`). |
+| `shelf migrate plan --from --to [--json]` | rclone migration plan that copies and never deletes; budgets the one-time exit egress (`O-24`/`S18`/`P-27`). |
 | `shelf scan setup --bucket --platform <aws\|other> [--json]` | Scaffold the incoming→scan→clean/quarantine lifecycle (`O-18`/`O-19`/`S14`). |
 | `shelf serve-config --bucket [--json]` | Emit safe-serve headers (forced type + attachment + nosniff) + two-tier CDN cache policy (`O-11`/`O-20`/`S12`). |
 | `shelf cors check --bucket [--json]` | Test the OPTIONS preflight (R2 has no default CORS — `O-22`/`S9`). |
