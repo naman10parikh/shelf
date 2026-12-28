@@ -18,11 +18,17 @@ const REPO_ROOT = resolve(__dirname, "..", "..");
 // E1's runner, by convention (mirrors the sibling-repo eval/run.mjs pattern).
 const RUNNER_CANDIDATES = [resolve(REPO_ROOT, "eval", "run.mjs"), resolve(REPO_ROOT, "eval", "run.js")];
 
+/** Read the level. Any other number would run no check at all. */
+function evalLevel(v: string): number {
+  if (!["1", "2", "3"].includes(v)) fail(`--level must be 1, 2 or 3, got '${v}'`, "BAD_NUMBER");
+  return Number(v);
+}
+
 export function registerEval(program: Command): void {
   program
     .command("eval")
     .description("run the eval pyramid (L1 structural / L2 golden / L3 judge) — delegates to eval/ (Cluster E)")
-    .option("--level <n>", "1 | 2 | 3 (default: all)", (v) => parseInt(v, 10))
+    .option("--level <n>", "1 | 2 | 3 (default: all)", evalLevel)
     .action(async (opts: { level?: number }) => {
       await withRun("eval", opts.level ? ["--level", String(opts.level)] : [], async ({ recordToolCall }) => {
         const runner = RUNNER_CANDIDATES.find((p) => existsSync(p));

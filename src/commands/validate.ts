@@ -11,6 +11,13 @@ import { withRun } from "../lib/observability.js";
 import { validateBytes, DEFAULT_ALLOW } from "../lib/validate.js";
 import { wholeNumber } from "./presign.js";
 
+/** Read the ratio cap. parseFloat would read "16:9" as 16, a cap nine times too loose. */
+function ratioCap(v: string): number {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) fail(`--max-ratio must be a plain number, such as 1.78, got '${v}'`, "BAD_NUMBER");
+  return n;
+}
+
 export function registerValidate(program: Command): void {
   program
     .command("validate <file>")
@@ -18,7 +25,7 @@ export function registerValidate(program: Command): void {
     .option("--allow <types>", `comma-separated allowed types (default: ${DEFAULT_ALLOW.join(",")})`, (v) => v.split(","))
     .option("--max-bytes <n>", "max raw byte size", wholeNumber("--max-bytes", "bytes"))
     .option("--max-pixels <n>", "max total pixels (pixel-flood cap)", wholeNumber("--max-pixels", "pixels"))
-    .option("--max-ratio <n>", "max aspect ratio", (v) => parseFloat(v))
+    .option("--max-ratio <n>", "max aspect ratio", ratioCap)
     .action(async (file: string, opts: { allow?: string[]; maxBytes?: number; maxPixels?: number; maxRatio?: number }) => {
       await withRun("validate", [file], async () => {
         let bytes: Buffer;

@@ -10,6 +10,7 @@ import { emit, note, failFrom } from "../lib/output.js";
 import { withRun } from "../lib/observability.js";
 import { resolveTarget } from "../lib/presigner.js";
 import { setAbortRule, type AbortRuleResult } from "../lib/lifecycle.js";
+import { wholeNumber } from "./presign.js";
 
 export function registerLifecycle(program: Command): void {
   const lifecycle = program.command("lifecycle").description("bucket lifecycle hygiene (the day-one rule)");
@@ -18,7 +19,7 @@ export function registerLifecycle(program: Command): void {
     .command("set")
     .description("set the abort-incomplete-multipart-uploads rule, keeping the bucket's other rules (the day-one hygiene rule — O-17)")
     .requiredOption("--bucket <bucket>", "target bucket")
-    .option("--abort-after-days <n>", "abort incomplete multiparts after N days", (v) => parseInt(v, 10), 7)
+    .option("--abort-after-days <n>", "abort incomplete multiparts after N days", wholeNumber("--abort-after-days", "days"), 7)
     .action(async (opts: { bucket: string; abortAfterDays: number }) => {
       await withRun("lifecycle set", ["--bucket", opts.bucket], async ({ recordToolCall, setAudit }) => {
         const target = resolveTarget();
