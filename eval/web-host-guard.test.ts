@@ -22,9 +22,14 @@ function freePort(): Promise<number> {
 }
 
 /** node:http sends the Host header as written; fetch would not let us set it. */
-function getAs(host: string, path: string): Promise<{ status: number; body: string }> {
+function getAs(
+  host: string,
+  path: string,
+  headers: Record<string, string> = {},
+  method = "GET",
+): Promise<{ status: number; body: string }> {
   return new Promise((done, fail) => {
-    const req = request({ host: "127.0.0.1", port, path, agent: false, headers: { host } }, (res) => {
+    const req = request({ host: "127.0.0.1", port, method, path, agent: false, headers: { host, ...headers } }, (res) => {
       let body = "";
       res.setEncoding("utf8");
       res.on("data", (chunk: string) => (body += chunk));
@@ -59,5 +64,24 @@ describe("cockpit — requests for another host name", () => {
     for (const name of ["127.0.0.1", "localhost"]) {
       expect((await getAs(`${name}:${port}`, "/api/runs")).status).toBe(200);
     }
+  });
+
+  it("refuses what a page of another site sends, and still opens from a link there", async () => {
+    const host = `localhost:${port}`;
+    const foreign: Record<string, string>[] = [
+      { origin: "https://evil.example" },
+      { origin: "null" },
+      { origin: "http://localhost:3000" }, // a page on another port of this machine
+      { "sec-fetch-site": "cross-site" },
+      { "sec-fetch-site": "same-site" },
+    ];
+    for (const headers of foreign) {
+      expect((await getAs(host, "/api/runs", headers)).status, JSON.stringify(headers)).toBe(403);
+      expect((await getAs(host, "/", headers, "POST")).status, JSON.stringify(headers)).toBe(403);
+      expect((await getAs(host, "/", headers)).status, JSON.stringify(headers)).toBe(200);
+    }
+    const own = { origin: `http://${host}`, "sec-fetch-site": "same-origin" };
+    expect((await getAs(host, "/api/runs", own)).status).toBe(200);
+    expect((await getAs(host, "/api/runs", own, "POST")).status).toBe(405);
   });
 });

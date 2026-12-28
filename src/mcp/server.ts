@@ -267,20 +267,17 @@ export function buildServer(): McpServer {
   return server;
 }
 
-/** True when a web page that is not on this machine sent the request. Browsers put Origin on every POST; agents send none. */
-function isForeignOrigin(origin: string | undefined): boolean {
-  if (!origin) return false;
-  try {
-    return !["localhost", "127.0.0.1", "[::1]"].includes(new URL(origin).hostname);
-  } catch {
-    return true; // Intentionally silent: an Origin that is not a URL (such as "null") is refused.
-  }
+/** True when a web page sent the request, or the address it was sent to is not this machine. Browsers put Origin on every
+ *  POST and Sec-Fetch-Site on every request; agents send neither. A page on another local port is another site too. */
+function isForeign({ host = "", origin, "sec-fetch-site": site = "none" }: IncomingMessage["headers"]): boolean {
+  if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host)) return true;
+  return (origin !== undefined && origin !== `http://${host}`) || (site !== "same-origin" && site !== "none");
 }
 
 /** Answer one HTTP request. The SDK refuses to reuse a stateless transport, so each request gets its own pair. */
 async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // Listening on 127.0.0.1 does not stop DNS rebinding: a web page could call these tools with the user's keys.
-  if (isForeignOrigin(req.headers.origin)) {
+  if (isForeign(req.headers)) {
     res.writeHead(403, { "content-type": "application/json" });
     res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message: "Origin not allowed" }, id: null }));
     return;

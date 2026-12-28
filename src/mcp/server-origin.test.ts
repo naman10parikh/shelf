@@ -42,16 +42,27 @@ function listTools(headers: Record<string, string>): Promise<{ status: number; b
 }
 
 describe("MCP over HTTP refuses web pages from other sites", () => {
-  it("answers 403 to a rebound page and to an opaque origin", async () => {
-    for (const origin of ["http://evil.example:8790", "null"]) {
-      const res = await listTools({ origin, host: "evil.example:8790" });
-      expect(res.status, `origin ${origin} was answered\n${res.body}`).toBe(403);
+  it("answers 403 to a rebound page and to a page of another site", async () => {
+    const foreign: Record<string, string>[] = [
+      { origin: "http://evil.example:8790", host: "evil.example:8790" },
+      { host: "evil.example:8790" },
+      { origin: "https://evil.example" },
+      { origin: "null" },
+      { origin: "http://localhost:3000" }, // a page on another port of this machine
+      { "sec-fetch-site": "cross-site" },
+      { "sec-fetch-site": "same-site" },
+    ];
+    for (const headers of foreign) {
+      const res = await listTools(headers);
+      expect(res.status, `${JSON.stringify(headers)} was answered\n${res.body}`).toBe(403);
       expect(res.body).not.toContain("presign_get");
     }
   });
 
-  it("still answers an agent with no Origin and a page on this machine", async () => {
-    for (const headers of [{}, { origin: "http://localhost:3000" }]) {
+  it("still answers an agent, which sends no Origin, and a page of its own address", async () => {
+    const host = `localhost:${(http.address() as AddressInfo).port}`;
+    const own: Record<string, string>[] = [{}, { host }, { host, origin: `http://${host}`, "sec-fetch-site": "same-origin" }];
+    for (const headers of own) {
       const res = await listTools(headers);
       expect(res.status, res.body).toBe(200);
       expect(res.body).toContain("presign_get");

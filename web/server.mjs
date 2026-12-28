@@ -19,7 +19,8 @@
  *     spawnSync (never a shell string); the explain id is validated against a strict allow-pattern,
  *     the workload against a fixed allow-list, and the cost numbers are coerced to finite numbers.
  *   - Bound to 127.0.0.1 only; no auth (the chairman's eyes only). A request whose Host is not this
- *     machine is a 403, so a web page cannot read the cockpit through DNS rebinding.
+ *     machine is a 403, so a web page cannot read the cockpit through DNS rebinding. A request to /api
+ *     that a page of another site sent is a 403 too: it would run the CLI.
  *   - Only GET/HEAD accepted; a POST to a data endpoint is a 405 (read-only cockpit).
  *
  * Error contract: a typed JSON body {error} always; 400 bad input, 404 not found, 502 CLI failure,
@@ -300,15 +301,21 @@ function isLocalHost(host) {
   }
 }
 
+/** True when a page of another site sent the request: browsers say so in these headers, and scripts send neither. */
+function isCrossSite({ host, origin, "sec-fetch-site": site = "none" }) {
+  return (origin !== undefined && origin !== `http://${host}`) || (site !== "same-origin" && site !== "none");
+}
+
 const server = createServer((req, res) => {
   try {
     if (!isLocalHost(req.headers.host)) throw new ApiError(403, "host not allowed");
-    // Read-only surface: only GET (+HEAD) is accepted (no mutate-from-browser).
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      throw new ApiError(405, "read-only cockpit — only GET is allowed");
-    }
     const url = new URL(req.url ?? "/", `http://${HOST}:${PORT}`);
     const p = url.pathname;
+    const readOnly = req.method === "GET" || req.method === "HEAD";
+    // Another site may link to the cockpit itself, nothing more.
+    if ((p.startsWith("/api/") || !readOnly) && isCrossSite(req.headers)) throw new ApiError(403, "requests from other sites are refused");
+    // Read-only surface: only GET (+HEAD) is accepted (no mutate-from-browser).
+    if (!readOnly) throw new ApiError(405, "read-only cockpit — only GET is allowed");
 
     if (p === "/api/health") return sendJson(res, 200, { ok: true, repo: "shelf", cli: existsSync(CLI) });
     if (p === "/api/brain-files") return sendJson(res, 200, { files: presentBrainFiles() });
