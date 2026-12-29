@@ -300,7 +300,8 @@ summary: "≥10 concrete, sourced production scenarios with the exact resolution
 - **Root cause.** Migration-tooling auth is a common stumbling point: wrong source creds/region, or R2
   expecting `region:"auto"` + the account-specific endpoint, or the source bucket policy not allowing
   the migration principal to read.
-- **Resolution.** For S3→R2: use **R2 Super Slurper** (GA) or **`rclone sync`** with correct
+- **Resolution.** For S3→R2: use **R2 Super Slurper** (GA) or **`rclone copy`** (never `rclone sync`, which
+  deletes every file at the destination that the source does not have) with correct
   per-remote config (`region:"auto"` + R2 endpoint for the R2 remote; valid read creds for the S3
   remote). **Budget the one-time exit egress** (Super Slurper reads from S3 → you pay S3 egress once for
   the full dataset, `$0.09/GB`). For zero-downtime migration *to Tigris*, use **shadow buckets**

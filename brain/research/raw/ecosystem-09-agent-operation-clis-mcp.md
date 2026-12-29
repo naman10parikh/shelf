@@ -54,7 +54,7 @@ are CLIs + SDKs + MCP servers, not a web dashboard.
     cost). Pair with cleanup. Source: <https://rclone.org/changelog/>, <https://rclone.org/b2/>.
   - `--s3-no-check-bucket` — fewer ops/permissions (matters for least-privilege agent tokens).
   - v1.70.0 added providers MEGA, S4, Pure Storage FlashBlade.
-  - **Best single tool for cross-provider migration** (the "move from S3 to R2" job) — `rclone sync`.
+  - **Best single tool for cross-provider migration** (the "move from S3 to R2" job) — `rclone sync`. Shelf itself says `rclone copy`: `sync` deletes every file at the destination that the source lacks.
 - **`aws` CLI** — `aws s3 cp` auto-multiparts files >8MB; `aws s3api` for presign
   (`aws s3 presign s3://bucket/key --expires-in 300`), multipart, lifecycle, object-lock. The agent's
   baseline for S3 + any S3-compatible endpoint (`--endpoint-url`).
@@ -79,7 +79,7 @@ are CLIs + SDKs + MCP servers, not a web dashboard.
 2. **Provider is S3** → AWS CLI/SDK; no first-party object-CRUD MCP, so CLI or a vetted third-party MCP.
    For Iceberg/analytics over stored data → `s3-tables-mcp-server`.
 3. **Any S3-compatible (B2/Tigris/MinIO)** → `rclone` / `aws --endpoint-url` / `diabloneo/s3-mcp`.
-4. **Cross-provider migration** → `rclone sync` (or Tigris shadow buckets if moving *to* Tigris).
+4. **Cross-provider migration** → `rclone copy` (`rclone sync` deletes what the source lacks), or Tigris shadow buckets if moving *to* Tigris.
 5. **Large/flaky uploads** → tusd server + tus client; agent drives it over HTTP (no MCP exists).
 6. **Always:** abort-incomplete-multipart lifecycle rule (find orphans via
    `rclone backend list-multipart-uploads`).
