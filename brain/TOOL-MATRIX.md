@@ -197,7 +197,7 @@ summary: "The canonical tool roster for every storage job: default vs alternativ
 ### CLIs (the hands when there's no MCP)
 | CLI | Role | Killer commands for shelf |
 |---|---|---|
-| **rclone** | **DEFAULT** multi-backend ("rsync for cloud storage"; v1.70.x; S3/R2/B2/Tigris/GCS/Azure/MinIO +60) | `rclone sync` (cross-provider migration); **`rclone backend list-multipart-uploads <remote>:`** (find the invisible orphaned-multipart cost, [[KNOWN-PITFALLS]] P-24); `--s3-no-check-bucket` (fewer perms for least-privilege tokens) |
+| **rclone** | **DEFAULT** multi-backend ("rsync for cloud storage"; v1.70.x; S3/R2/B2/Tigris/GCS/Azure/MinIO +60) | `rclone copy` (cross-provider migration; `rclone sync` deletes what the source lacks); **`rclone backend list-multipart-uploads <remote>:`** (find the invisible orphaned-multipart cost, [[KNOWN-PITFALLS]] P-24); `--s3-no-check-bucket` (fewer perms for least-privilege tokens) |
 | **aws** / `aws s3api` | S3 baseline (+ any S3-compatible via `--endpoint-url`) | `aws s3 presign` (TTL); `aws s3 cp` (auto-multiparts >8MB); `s3api` for multipart/lifecycle/object-lock |
 | **wrangler** | R2-native CF CLI | `wrangler r2 object put/get/delete`, `wrangler r2 bucket create`; runs the CF MCP locally over stdio |
 | **b2** | Backblaze CLI | `b2 upload-file`, `b2 sync` (or S3 CLI + `--endpoint-url`) |
@@ -297,7 +297,7 @@ summary: "The canonical tool roster for every storage job: default vs alternativ
 | Provider is **R2**, need a presigned URL for a user | AWS SDK v3 presigner (`region:"auto"` + R2 endpoint) — CF MCP presign is **unverified** (V-12) | Tier A |
 | Provider is **S3**, need CRUD | `aws s3api` / AWS SDK (no object-CRUD MCP, G-01) | Tier B |
 | Provider is **any S3-compatible** (B2/Tigris/MinIO) | `rclone` / `aws --endpoint-url` / vetted `diabloneo/s3-mcp` | Tier B/C |
-| **Cross-provider migration** | `rclone sync` (or Tigris shadow buckets moving *to* Tigris) — **budget exit egress** ([[KNOWN-PITFALLS]] P-27) | source + dest creds |
+| **Cross-provider migration** | `rclone copy` (or Tigris shadow buckets moving *to* Tigris) — **budget exit egress** ([[KNOWN-PITFALLS]] P-27) | source + dest creds |
 | **Large / flaky upload** (resume-after-sleep) | tusd (v2.10.0+, concat disabled, S3 store) over HTTP — no MCP | Tier A/B + `TUSD_HOOK_SECRET` |
 | **Find the invisible cost** | `rclone backend list-multipart-uploads <remote>:` + abort + lifecycle rule | backend creds |
 | **Scan uploads** | GuardDuty (AWS) / `opg-s3-antivirus` ClamAV (off-AWS) — pattern, not a tool (G-02) | Tier B / backend creds |

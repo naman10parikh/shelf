@@ -297,8 +297,8 @@ patience.
   (`$0.09/GB × total stored`; NixOS faced ~$32K to exit). Source:
   [[raw/field-01-egress-cost-blowups-and-r2-economics.md]] §3, §3b;
   [[raw/field-03-migration-war-stories.md]] §2.
-- **11.3 Use the right tooling.** `rclone sync` = best cross-provider migration CLI, into an empty
-  destination only: it deletes what the source lacks, so use `rclone copy` when files are there already. R2 Super Slurper
+- **11.3 Use the right tooling.** `rclone copy` = best cross-provider migration CLI. Never `rclone sync`
+  there: it deletes every file at the destination that the source lacks. R2 Super Slurper
   = managed S3→R2 bulk copy (watch "Invalid upstream credentials" auth snags). Tigris **shadow
   buckets** = best zero-downtime migration *to* Tigris (keep both in sync, cut over by config). Source:
   [[raw/ecosystem-09-agent-operation-clis-mcp.md]] (rclone), [[raw/field-03-migration-war-stories.md]]
@@ -331,7 +331,7 @@ patience.
   content-length-range bug). Source: [[raw/ecosystem-09-agent-operation-clis-mcp.md]] (SDKs).
 - **12.5 Follow the agent storage playbook (decision tree).** R2 → CF MCP / `wrangler`, migrate via
   `rclone`, presign via AWS SDK v3 `region:"auto"` + **set CORS explicitly**. S3 → CLI/SDK (no
-  object-CRUD MCP). Any S3-compatible → `rclone` / `aws --endpoint-url`. Migration → `rclone sync` (or
+  object-CRUD MCP). Any S3-compatible → `rclone` / `aws --endpoint-url`. Migration → `rclone copy` (or
   Tigris shadow buckets). Large/flaky → tusd over HTTP (no MCP). Always → abort-incomplete-multipart
   lifecycle rule. Source: [[raw/ecosystem-09-agent-operation-clis-mcp.md]] (agent playbook).
 

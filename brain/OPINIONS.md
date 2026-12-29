@@ -303,7 +303,8 @@ thin S3-compatible MCP** (a genuine gap shelf could fill — see [[GAPS-AND-DISP
 
 ### O-24 — Use `rclone` as the default cross-provider hands (migration, orphan-hunting, multi-backend); reach for `s5cmd` only when `aws s3` is the bottleneck at scale
 **Because** `rclone` ("rsync for cloud storage") speaks S3/R2/B2/Tigris/GCS/Azure/MinIO + 60 backends
-from one tool — it is the best single migration CLI (`rclone sync` is the "move S3→R2" job), and it is
+from one tool — it is the best single migration CLI (`rclone copy` is the "move S3→R2" job; never
+`rclone sync` there, which deletes every file at the destination that the source does not have), and it is
 how an agent *finds the invisible cost* (`rclone backend list-multipart-uploads <remote>:`). `aws`/`aws
 s3api` is the baseline for presign/multipart/lifecycle/object-lock (with `--endpoint-url` for any
 S3-compatible endpoint). Reserve `s5cmd` (very fast parallel Go CLI) for bulk operations where `aws s3`
