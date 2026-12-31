@@ -232,6 +232,8 @@ export async function presignGet(args: {
   ttlSeconds: number;
 }): Promise<PresignGetResult> {
   const { target, bucket, key, ttlSeconds } = args;
+  // SDK 3.726 refused an empty key itself; 3.1197 signs it, and that link lists the whole bucket.
+  if (key === "") throw new ShelfError("object key must not be empty", "UNSAFE_KEY");
   if (hasDotStep(key)) {
     throw new ShelfError(`no link can open '${key}': browsers and fetch drop a '.' or '..' step, so S3 answers 403`, "UNSAFE_KEY");
   }
