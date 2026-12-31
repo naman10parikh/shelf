@@ -1,7 +1,7 @@
 // presign.ts — `shelf presign upload` / `shelf presign get`.
 //
 // `presign upload` mints a presigned POST policy by default (size+type bounded — S6) or a PUT with --put
-// (loud "can't bound size" warning — P-01). `presign get` mints a short-TTL GET (bearer capability —
+// (loud "can't bound size" warning — P-01). R2 takes no POST forms, so there it is always a PUT. `presign get` mints a short-TTL GET (bearer capability —
 // O-15). All emit Zod-validated JSON on --json and return the exact signed set (S7).
 
 import type { Command } from "commander";
@@ -39,7 +39,7 @@ export function registerPresign(program: Command): void {
 
   presign
     .command("upload")
-    .description("mint a presigned POST policy (default; size+type bounded) or PUT (--put)")
+    .description("mint a presigned POST policy (default; size+type bounded) or PUT (--put, and always on R2, which takes no POST forms)")
     .requiredOption("--bucket <bucket>", "target bucket")
     .requiredOption("--key <key>", "object key")
     .option("--max-bytes <n>", "max upload size in bytes (POST policy enforces this)", wholeNumber("--max-bytes", "bytes"), 25 * 1024 * 1024)
@@ -49,7 +49,7 @@ export function registerPresign(program: Command): void {
     .action(async (opts: { bucket: string; key: string; maxBytes: number; contentType?: string; ttl: number; put: boolean }) => {
       await withRun("presign upload", ["--bucket", opts.bucket, "--key", opts.key], async ({ setAudit }) => {
         const target = resolveTarget();
-        if (opts.put) {
+        if (opts.put || target.backend === "r2") {
           const r = await presignPut({
             target,
             bucket: opts.bucket,

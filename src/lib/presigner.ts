@@ -196,6 +196,9 @@ export async function presignPut(args: {
 }): Promise<PresignPutResult> {
   const { target, bucket, key, ttlSeconds } = args;
   assertSafeKey(key);
+  if (args.contentType && !/^[^/]+\/./.test(args.contentType)) {
+    throw new ShelfError(`a presigned PUT signs one exact type, such as image/png, not the prefix '${args.contentType}'`, "BAD_TYPE");
+  }
   const cmd = new PutObjectCommand({
     Bucket: bucket,
     Key: key,
@@ -218,7 +221,9 @@ export async function presignPut(args: {
     bucket,
     expiresInSeconds: ttlSeconds,
     warnings: [
-      "PRESIGNED PUT CANNOT ENFORCE SIZE OR TYPE (P-01/S6): S3 ignores a signed Content-Length on PUT. A client can upload any size. Prefer `presign upload` (POST policy) for browser uploads; if you keep PUT, you MUST re-validate size via HEAD server-side.",
+      target.backend === "r2"
+        ? "R2 TAKES NO POST FORMS, SO THIS IS A PUT, AND A PUT CANNOT ENFORCE SIZE OR TYPE (P-01/S6): a client can upload any size. After the upload you MUST re-validate server-side: the size via HEAD, the type by magic bytes."
+        : "PRESIGNED PUT CANNOT ENFORCE SIZE OR TYPE (P-01/S6): S3 ignores a signed Content-Length on PUT. A client can upload any size. Prefer `presign upload` (POST policy) for browser uploads; if you keep PUT, you MUST re-validate size via HEAD server-side.",
       "Send ONLY the returned signedHeaders — extra SDK headers (amz-sdk-request) cause 403 SignatureDoesNotMatch that looks like a CORS bug (S7/P-03).",
     ],
   };

@@ -46,8 +46,8 @@ The main flow is `shelf upload photo.png --bucket demo`.
 3. The command reads the file and checks it with [src/lib/validate.ts](../src/lib/validate.ts). A fake type, an oversize file or an SVG stops the run before any network call.
 4. `resolveTarget` in [src/lib/presigner.ts](../src/lib/presigner.ts) picks the bucket. It tries `S3_ENDPOINT` first, then the R2 keys, then the AWS keys.
 5. [src/lib/keys.ts](../src/lib/keys.ts) makes a random key under `incoming/`, unless you pass `--key`.
-6. `presignPost` in [src/lib/presigner.ts](../src/lib/presigner.ts) signs a POST policy that caps the size. The signing happens on your machine.
-7. The command posts the file straight to the bucket.
+6. `presignPost` in [src/lib/presigner.ts](../src/lib/presigner.ts) signs a POST policy that caps the size. Cloudflare R2 takes no POST forms, so there `presignPut` signs a PUT, which cannot cap it. The signing happens on your machine.
+7. The command sends the file straight to the bucket.
 8. A HEAD request reads the stored size. If the object is too big, Shelf deletes it and exits with an error.
 9. [src/lib/output.ts](../src/lib/output.ts) prints the result, or JSON with `--json`. The run log gains one line.
 

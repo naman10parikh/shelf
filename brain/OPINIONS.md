@@ -195,7 +195,8 @@ drift, which masquerades as a CORS bug); (b) **NTP-sync every signer** (>15 min 
 a Lambda-signed "24h" URL dies at ~1h (temp creds), 7-day SigV4 hard cap; (d) debug
 `SignatureDoesNotMatch` by **diffing the canonical request**, never by rotating credentials; (e) prefer
 **presigned POST policy** over PUT for browser uploads (signs fields/conditions, not arbitrary headers,
-so SDK header-drift can't happen — and it can *enforce* size/type, which PUT cannot).
+so SDK header-drift can't happen — and it can *enforce* size/type, which PUT cannot). Cloudflare R2 takes no
+POST forms: there, sign a PUT and re-validate size and type after the upload.
 **Source.** [[raw/field-04-presigned-urls-large-files-timeouts.md]] §1, §2, §3;
 [[raw/ecosystem-03-presigned-access-control-validation.md]] (PUT-vs-POST gotcha).
 

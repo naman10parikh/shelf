@@ -64,7 +64,7 @@ export function buildServer(): McpServer {
     "presign_upload",
     {
       description:
-        "Mint a presigned upload URL. Default = POST policy (size+type bounded server-side, the gate PUT cannot give — O-14/S6). put:true returns a PUT URL with the loud 'PUT can't enforce size' warning (P-01).",
+        "Mint a presigned upload URL. Default = POST policy (size+type bounded server-side, the gate PUT cannot give — O-14/S6). put:true returns a PUT URL with the loud 'PUT can't enforce size' warning (P-01). On R2, which takes no POST forms, it is always a PUT.",
       inputSchema: {
         bucket: z.string(),
         key: z.string(),
@@ -78,8 +78,8 @@ export function buildServer(): McpServer {
       try {
         const target = resolveTarget();
         const ttlSeconds = ttl ?? 300;
-        if (put) {
-          // PUT path: deliberately surfaced behind put:true with the can't-bound-size warning (P-01).
+        if (put || target.backend === "r2") {
+          // PUT path: behind put:true, or on R2, which takes no POST forms. It carries the can't-bound-size warning (P-01).
           const { presignPut } = await import("../lib/presigner.js");
           const res = await presignPut({ target, bucket, key, ttlSeconds, ...(contentType ? { contentType } : {}) });
           return ok({ ...res, backend: target.backend });

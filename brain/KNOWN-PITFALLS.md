@@ -36,8 +36,10 @@ summary: "The gotcha list. Each entry: the trap, the version/context where it bi
 - **When.** Any presigned-PUT flow; all SDKs (aws-sdk-go #1414 confirms cross-SDK).
 - **Detect.** Test: generate a "1 MB" PUT URL, upload a 10 MB file — if it succeeds, you have the bug.
 - **Avoid.** Use presigned **POST policy** with `["content-length-range", min, max]`; re-validate size
-  server-side via HEAD after upload.
-- **Source.** [[raw/ecosystem-03-presigned-access-control-validation.md]] (load-bearing gotcha).
+  server-side via HEAD after upload. **Cloudflare R2 takes no POST forms**, so there a PUT is the only way: the
+  check after the upload is the only bound.
+- **Source.** [[raw/ecosystem-03-presigned-access-control-validation.md]] (load-bearing gotcha);
+  https://developers.cloudflare.com/r2/api/s3/presigned-urls/ (no POST forms on R2, read 31 December 2026).
 
 ### P-02 — `generate_presigned_post()` content-length-range silently not enforced (boto3)
 - **Trap.** Even POST policy can silently ignore `content-length-range` in some boto3/botocore versions.
