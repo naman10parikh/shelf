@@ -99,7 +99,7 @@ node dist/index.js backend pick --workload write-heavy  # S3: on R2 the write fe
 node dist/index.js brain "presigned put size limit"     # BM25 over the brain: scenario S6, pitfall P-01
 S3_ENDPOINT=http://localhost:9000 node dist/index.js presign upload --bucket demo --key avatars/x.png \
   --max-bytes 5000000 --content-type image/png          # a size-bounded POST policy; signing needs no server
-pnpm test && pnpm eval                                  # 19 tests; eval L1, L2 (14 golden tasks) and L3 pass
+pnpm test && pnpm eval                                  # the unit tests; eval L1, L2 (14 golden tasks) and L3 pass
 ```
 
 Most commands run offline at no cost. The live round-trip (`upload`, `get`, `cors check`, `lifecycle set`) needs a bucket: any S3-compatible endpoint in `S3_ENDPOINT` (a local MinIO works), or `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
