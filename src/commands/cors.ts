@@ -38,16 +38,17 @@ export function registerCors(program: Command): void {
         if (!configured) {
           note(`set a CORS policy allowing your upload origin + methods (PUT/POST/GET) + headers, then test the OPTIONS preflight on Safari/iOS too (S9).`);
         }
+        const preflightReminder = `curl -i -X OPTIONS '${target.endpoint ?? "<endpoint>"}/${opts.bucket}/<key>' -H 'Origin: ${opts.origin ?? "<your-origin>"}' -H 'Access-Control-Request-Method: PUT'`;
         emit(
           {
             bucket: opts.bucket,
             backend: target.backend,
             corsConfigured: configured,
             rules,
-            preflightReminder: `curl -i -X OPTIONS '${target.endpoint ?? "<endpoint>"}/${opts.bucket}/<key>' -H 'Origin: ${opts.origin ?? "<your-origin>"}' -H 'Access-Control-Request-Method: PUT'`,
+            preflightReminder,
             note: "R2 has no default CORS; signature drift (amz-sdk-request) also masquerades as CORS (S7). Test the OPTIONS preflight per method/header, on Safari/iOS too — Chrome passing proves nothing (O-22/P-20).",
           },
-          `CORS for ${opts.bucket} (${target.backend}): ${configured ? "configured" : "NOT configured"}\n  test the preflight (Safari/iOS too): see preflightReminder`,
+          `CORS for ${opts.bucket} (${target.backend}): ${configured ? "configured" : "NOT configured"}\n  test the preflight (Safari/iOS too): ${preflightReminder}`,
         );
       }).catch(failFrom);
     });
