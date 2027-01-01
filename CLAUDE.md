@@ -28,7 +28,7 @@ three patterns do not skip inline code, so a document that quotes their full cod
 the footgun in words instead.
 
 `.claude/settings.json` also wires two general guards from `.claude/hooks/`: `block-dangerous-commands.cjs` (`Bash`)
-and `protect-secrets.cjs` (`Read|Edit|Write|Bash|Grep|NotebookEdit`). `pnpm test` and CI skip their tests: after a
+and `protect-secrets.cjs` (`Read|Edit|Write|Bash|Grep|NotebookEdit`). `pnpm test` skips their tests, and CI runs them: after a
 change there, run `node --test .claude/hooks/guards.test.mjs`.
 
 ## Sub-agents

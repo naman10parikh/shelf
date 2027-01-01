@@ -43,8 +43,8 @@ A flow needs a presigned upload URL, OR a presigned upload silently 403s with `S
 A presigned **POST policy** (default) JSON: `{ url, fields: { ..., "content-length-range" condition },
 signedHeaders }` — size+type bounded, header-drift-proof. For `--put`, and always on R2: a PUT URL **plus** the explicit
 "can't enforce size — HEAD re-validate" warning. Verify: `shelf presign upload --bucket X --key Y --json`
-emits parseable JSON with a `url` field and the `content-length-range` condition; the `--put` path prints
-the size-cannot-be-enforced warning.
+emits parseable JSON with a `url` field, and on S3 the `content-length-range` condition. On R2 and with `--put` it
+prints the size-cannot-be-enforced warning.
 
 ## Anti-patterns (refuse these)
 
