@@ -27,7 +27,10 @@ import {
 import {
   resolveTarget,
   presignPost,
+  presignPut,
   presignGet,
+  type PresignPostResult,
+  type PresignPutResult,
   type ResolvedTarget,
 } from "../lib/presigner.js";
 import { validateBytes, type ValidateOptions } from "../lib/validate.js";
@@ -101,30 +104,38 @@ export async function runUploadFlow(file: string, opts: UploadFlowOptions): Prom
   }
 
   // ── Stage 1: presign ─────────────────────────────────────────────────────────────────────────────
-  // A size-bounded POST policy (the default; S6). PUT is deliberately NOT used here (it can't bound size).
-  let postUrl: string;
-  let postFields: Record<string, string>;
+  // A size-bounded POST policy (the default; S6). R2 takes no POST forms, so it gets a PUT, which can't bound size:
+  // the local check above and stages 3 and 4 do.
+  let signed: PresignPostResult | PresignPutResult;
   try {
-    const post = await presignPost({ target, bucket: opts.bucket, key, maxBytes, ttlSeconds });
-    postUrl = post.url;
-    postFields = post.fields;
-    stages.push({ stage: "presign", ok: true, detail: `POST policy for ${opts.bucket}/${key} (≤${maxBytes}B, ${ttlSeconds}s)` });
+    if (target.backend === "r2") {
+      signed = await presignPut({ target, bucket: opts.bucket, key, contentType: local.detectedMime ?? "application/octet-stream", ttlSeconds });
+      stages.push({ stage: "presign", ok: true, detail: `PUT URL for ${opts.bucket}/${key} (R2 takes no POST form, ${ttlSeconds}s)` });
+    } else {
+      signed = await presignPost({ target, bucket: opts.bucket, key, maxBytes, ttlSeconds });
+      stages.push({ stage: "presign", ok: true, detail: `POST policy for ${opts.bucket}/${key} (≤${maxBytes}B, ${ttlSeconds}s)` });
+    }
   } catch (e) {
     return stop(stages, "presign", opts.bucket, key, target.backend, e);
   }
 
   // ── Stage 2: upload ──────────────────────────────────────────────────────────────────────────────
-  // Direct-to-bucket via the signed POST form (no bytes through a server — O-08).
+  // Direct-to-bucket via the signed form or URL (no bytes through a server — O-08).
   try {
-    const form = new FormData();
-    for (const [k, v] of Object.entries(postFields)) form.append(k, v);
-    form.append("file", new Blob([new Uint8Array(bytes)]), "object.bin");
-    const res = await fetch(postUrl, { method: "POST", body: form });
+    let res: Response;
+    if (signed.method === "PUT") {
+      res = await fetch(signed.url, { method: "PUT", headers: signed.signedHeaders, body: new Uint8Array(bytes) });
+    } else {
+      const form = new FormData();
+      for (const [k, v] of Object.entries(signed.fields)) form.append(k, v);
+      form.append("file", new Blob([new Uint8Array(bytes)]), "object.bin");
+      res = await fetch(signed.url, { method: "POST", body: form });
+    }
     if (!(res.status === 200 || res.status === 201 || res.status === 204)) {
       const body = await res.text().catch(() => "");
-      throw new Error(`upload POST HTTP ${res.status}: ${body.slice(0, 200)}`);
+      throw new Error(`upload ${signed.method} HTTP ${res.status}: ${body.slice(0, 200)}`);
     }
-    stages.push({ stage: "upload", ok: true, detail: `direct-to-bucket POST → HTTP ${res.status}` });
+    stages.push({ stage: "upload", ok: true, detail: `direct-to-bucket ${signed.method} → HTTP ${res.status}` });
   } catch (e) {
     return stop(stages, "upload", opts.bucket, key, target.backend, e);
   }

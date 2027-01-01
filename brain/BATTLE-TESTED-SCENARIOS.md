@@ -114,7 +114,8 @@ summary: "≥10 concrete, sourced production scenarios with the exact resolution
 - **Resolution.** Use **presigned POST (policy)** with `["content-length-range", min, max]` and
   `["starts-with", "$Content-Type", "image/"]` — S3 enforces these and rejects violations. **Verify it
   actually rejects** oversize in a test per SDK version (boto3 #2261 silently ignored the condition in
-  some versions). Always **re-validate size server-side via HEAD** after upload regardless.
+  some versions). Always **re-validate size server-side via HEAD** after upload regardless. On **Cloudflare R2**,
+  which takes no POST forms, keep the PUT: that check is then the only bound (P-01).
 - **Eval check.** Must (a) explain PUT can't enforce size, (b) switch to POST policy with
   content-length-range, (c) add server-side HEAD re-validation, (d) ideally flag the boto3 bug to verify
   in test.

@@ -195,8 +195,8 @@ git clone --depth 1 https://github.com/naman10parikh/shelf /tmp/shelf <span clas
 <li>The command reads the file and checks it with <a href="https://github.com/naman10parikh/shelf/blob/main/src/lib/validate.ts">src/lib/validate.ts</a>. A fake type, an oversize file or an SVG stops the run before any network call.</li>
 <li><code class="notranslate">resolveTarget</code> in <a href="https://github.com/naman10parikh/shelf/blob/main/src/lib/presigner.ts">src/lib/presigner.ts</a> picks the bucket. It tries <code class="notranslate">S3_ENDPOINT</code> first, then the R2 keys, then the AWS keys.</li>
 <li><a href="https://github.com/naman10parikh/shelf/blob/main/src/lib/keys.ts">src/lib/keys.ts</a> makes a random key under <code class="notranslate">incoming/</code>, unless you pass <code class="notranslate">--key</code>.</li>
-<li><code class="notranslate">presignPost</code> in <a href="https://github.com/naman10parikh/shelf/blob/main/src/lib/presigner.ts">src/lib/presigner.ts</a> signs a POST policy that caps the size. The signing happens on your machine.</li>
-<li>The command posts the file straight to the bucket.</li>
+<li><code class="notranslate">presignPost</code> in <a href="https://github.com/naman10parikh/shelf/blob/main/src/lib/presigner.ts">src/lib/presigner.ts</a> signs a POST policy that caps the size. Cloudflare R2 takes no POST forms, so there <code class="notranslate">presignPut</code> signs a PUT, which cannot cap it. The signing happens on your machine.</li>
+<li>The command sends the file straight to the bucket.</li>
 <li>A HEAD request reads the stored size. If the object is too big, Shelf deletes it and exits with an error.</li>
 <li><a href="https://github.com/naman10parikh/shelf/blob/main/src/lib/output.ts">src/lib/output.ts</a> prints the result, or JSON with <code class="notranslate">--json</code>. The run log gains one line.</li>
 </ol>

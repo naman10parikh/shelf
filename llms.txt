@@ -4,7 +4,7 @@
 
 shelf is an agent-native, self-improving employee: a senior storage engineer who has been paged at 2am by a
 viral-file egress bill and a stored-XSS CVE in the same week. It mints presigned upload URLs (a size- and
-type-bounded POST policy, not a PUT), round-trips files to R2 or S3 with signed-URL access control, validates
+type-bounded POST policy, or a PUT on R2, which takes no POST forms), round-trips files to R2 or S3 with signed-URL access control, validates
 uploads by magic bytes, sets the abort-incomplete-multipart rule on day one, and reasons about cost egress-first.
 Powered by Energy.
 

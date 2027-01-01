@@ -23,7 +23,9 @@ A flow needs a presigned upload URL, OR a presigned upload silently 403s with `S
 
 1. **Default to POST policy, not PUT.** `shelf presign upload --bucket B --key K --max-bytes N
    --content-type image/png --json`. The minted policy carries `["content-length-range", min, max]` and
-   `["starts-with", "$Content-Type", ...]` — S3/R2 enforce these at the edge; PUT cannot (P-01).
+   `["starts-with", "$Content-Type", ...]` — S3 enforces these at the edge; PUT cannot (P-01).
+   **On Cloudflare R2 the same command gives a PUT**, because R2 takes no POST forms. Nothing bounds the size there:
+   give `--content-type` in full (`image/png`, not `image/`), and do step 2 after every upload.
 2. **If you genuinely need PUT** (`--put`), READ the warning shelf emits: a presigned PUT does **not**
    enforce `Content-Length` server-side — you MUST re-validate size via HEAD after upload (O-14 / P-01).
 3. **Send only the exact signed-header set** shelf returns to the client — no more, no less. SDKs auto-
@@ -39,7 +41,7 @@ A flow needs a presigned upload URL, OR a presigned upload silently 403s with `S
 ## Output
 
 A presigned **POST policy** (default) JSON: `{ url, fields: { ..., "content-length-range" condition },
-signedHeaders }` — size+type bounded, header-drift-proof. For `--put`: a PUT URL **plus** the explicit
+signedHeaders }` — size+type bounded, header-drift-proof. For `--put`, and always on R2: a PUT URL **plus** the explicit
 "can't enforce size — HEAD re-validate" warning. Verify: `shelf presign upload --bucket X --key Y --json`
 emits parseable JSON with a `url` field and the `content-length-range` condition; the `--put` path prints
 the size-cannot-be-enforced warning.

@@ -87,7 +87,7 @@ output. Every command traces to a brain node.
 
 | Command | What it does |
 | --- | --- |
-| `shelf presign upload --bucket --key [--max-bytes --content-type --ttl --put] [--json]` | Mint a presigned **POST policy** (default; size+type bounded) or PUT (`--put`, with the can't-enforce-size warning); returns the URL + the exact signed-header set (`O-14`/`S6`/`S7`). |
+| `shelf presign upload --bucket --key [--max-bytes --content-type --ttl --put] [--json]` | Mint a presigned **POST policy** (default; size+type bounded) or PUT (`--put`, and always on R2, which takes no POST forms; with the can't-enforce-size warning); returns the URL + the exact signed-header set (`O-14`/`S6`/`S7`). |
 | `shelf presign get --bucket --key [--ttl] [--json]` | Mint a short-TTL presigned GET (a bearer capability; `O-15`). |
 | `shelf upload <file> --bucket --key [--max-bytes] [--json]` | The bar: validate → presign POST (PUT on R2) → upload → HEAD re-validate size/integrity. Random key if `--key` omitted (`O-02`/`O-03`). |
 | `shelf get <key> --bucket [--out] [--json]` | Fetch via signed URL (the round-trip's read side). |
@@ -99,7 +99,7 @@ output. Every command traces to a brain node.
 | `shelf migrate plan --from --to [--json]` | rclone migration plan that copies and never deletes; budgets the one-time exit egress (`O-24`/`S18`/`P-27`). |
 | `shelf scan setup --bucket --platform <aws\|other> [--json]` | Scaffold the incoming→scan→clean/quarantine lifecycle (`O-18`/`O-19`/`S14`). |
 | `shelf serve-config --bucket [--json]` | Emit safe-serve headers (forced type + attachment + nosniff) + two-tier CDN cache policy (`O-11`/`O-20`/`S12`). |
-| `shelf cors check --bucket [--json]` | Test the OPTIONS preflight (R2 has no default CORS — `O-22`/`S9`). |
+| `shelf cors check --bucket [--json]` | Read the bucket's CORS rules (R2 has none by default — `O-22`/`S9`) and print a `curl` line for the OPTIONS preflight. It sends no preflight itself, so run that line before you call browser uploads tested. |
 | `shelf brain <query> [--json]` | BM25 over `brain/` (the queryable expertise layer). |
 | `shelf explain <S-id\|P-id\|O-id\|topic>` | Explain a named scenario/pitfall/opinion (the teaching surface). |
 | `shelf eval [--level 1\|2\|3]` | Run the eval pyramid (L1 structural / L2 golden / L3 judge). Works only in a clone of this repository, not through `npx`. |
