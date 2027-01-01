@@ -15,13 +15,13 @@
   consumed Cloudflare R2 lens (needs `CLOUDFLARE_API_TOKEN`), `github` (needs `GITHUB_PERSONAL_ACCESS_TOKEN`),
   context7 and `obsidian` (a relative path into this repository). Load them with
   `claude --mcp-config .mcp.dev.json`; add `--strict-mcp-config` to load only that set. shelf's server reads
-  `S3_*` and `R2_*` from the environment it inherits; most tools need neither.
+  `S3_*`, `R2_*` and `AWS_*` from the environment it inherits; most tools need none of them.
 
 ## Hooks
 
 `.claude/settings.json` wires `hooks/block-storage-footguns.js` on `PreToolUse` (`Write|Edit|Bash`), and
 `hooks/hooks.json` wires the same script for the plugin. It blocks the four storage footguns shelf preaches
-against: an object ACL (`P-13`), a user filename in an object key (`P-12`), `new Map()` as upload state (`P-40`) and
+against: a public object ACL (`P-13`), a user filename in an object key (`P-12`), `new Map()` as upload state (`P-40`) and
 a presigned PUT used as a size bound (`P-01`). It exits 2 with a deny reason, logs each block to
 `.claude/hook-block.log`, and ignores an object ACL quoted in Markdown inline code. The other
 three patterns do not skip inline code, so a document that quotes their full code shape is blocked too: describe

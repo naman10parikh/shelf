@@ -61,10 +61,10 @@ export const FOOTGUN_PATTERNS = [
     // MENTIONS before the test — the dogfood rule ("shelf's own anti-pattern docs stay
     // un-blocked") is actually honored, while real code (`putObject({ ACL: 'public-read' })`)
     // still fires. (Only P-13 strips inline-code; P-12 must NOT — it matches real template
-    // literals that legitimately use backticks.)
+    // literals that legitimately use backticks.) `aws s3 cp --acl public-read` in a command does the same.
     rule: "P-13-object-acl",
     stripInlineCode: true,
-    regex: /["']?ACL["']?\s*:\s*["'](?:public-read(?:-write)?|authenticated-read)["']/,
+    regex: /["']?ACL["']?\s*:\s*["'](?:public-read(?:-write)?|authenticated-read)["']|--acl[= ]+["']?(?:public-read(?:-write)?|authenticated-read)\b/,
     why: "an object ACL set to a public value (P-13/O-16). S3 disables ACLs by default → `putObject({ACL:'public-read'})` throws AccessControlListNotSupported. Use a bucket policy or a CDN in front; never an object ACL.",
   },
   {

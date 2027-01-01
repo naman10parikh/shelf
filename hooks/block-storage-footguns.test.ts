@@ -23,10 +23,10 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function runHook(content: string): { status: number | null; stdout: string } {
+function runHook(content: string, command?: string): { status: number | null; stdout: string } {
   const proc = spawnSync(process.execPath, [join(dir, "hooks", "block-storage-footguns.js")], {
     encoding: "utf8",
-    input: JSON.stringify({ tool_name: "Write", tool_input: { file_path: "src/a.ts", content } }),
+    input: JSON.stringify(command ? { tool_name: "Bash", tool_input: { command } } : { tool_name: "Write", tool_input: { file_path: "src/a.ts", content } }),
     env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, // the block log goes to the temp folder
   });
   return { status: proc.status, stdout: proc.stdout };
@@ -37,6 +37,13 @@ describe("block-storage-footguns started through a symlink", () => {
     const r = runHook(FOOTGUN);
     expect(r.status).toBe(2);
     expect(r.stdout).toContain("deny");
+  });
+
+  it("blocks a public ACL in an aws command, and allows a private one", () => {
+    for (const flag of ["--acl " + "public-read", "--acl=" + "public-read-write"]) {
+      expect(runHook("", `aws s3 cp a.png s3://assets/ ${flag}`).status, flag).toBe(2);
+    }
+    expect(runHook("", "aws s3 cp a.png s3://assets/ --acl private").status).toBe(0);
   });
 
   it("still allows clean code", () => {

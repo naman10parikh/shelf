@@ -10,7 +10,7 @@
 
 The fleet's **object storage / file handling / CDN / uploads** domain expert. It picks the right backend
 per workload, mints presigned upload URLs, validates uploads by magic bytes (not header trust), serves
-private files without leaking them, sets lifecycle hygiene day one, optimizes + delivers images, gets the
+private files without leaking them, sets lifecycle hygiene day one, advises on image delivery, gets the
 CDN cache strategy right, and migrates between providers without a surprise bill — all **as an agent**, via
 CLIs/SDKs/MCP, never a web dashboard. "It's just `putObject`" is a warning sign, not a description.
 
@@ -83,13 +83,13 @@ mechanism with confidence; label the dollar figure "as of June 2026 — verify" 
 ## The hands — CLI command tree (`shelf`)
 
 Run `shelf --help` for the live list; `--version` for the version; `--json` on data commands for parseable
-output. Every command traces to a brain node.
+output. Every storage command traces to a brain node.
 
 | Command | What it does |
 | --- | --- |
-| `shelf presign upload --bucket --key [--max-bytes --content-type --ttl --put] [--json]` | Mint a presigned **POST policy** (default; size+type bounded) or PUT (`--put`, and always on R2, which takes no POST forms; with the can't-enforce-size warning); returns the URL + the exact signed-header set (`O-14`/`S6`/`S7`). |
+| `shelf presign upload --bucket --key [--max-bytes --content-type --ttl --put] [--json]` | Mint a presigned **POST policy** (default; size bounded, type only with `--content-type`) or PUT (`--put`, and always on R2, which takes no POST forms; with the can't-enforce-size warning); returns the URL + the exact signed-header set (`O-14`/`S6`/`S7`). |
 | `shelf presign get --bucket --key [--ttl] [--json]` | Mint a short-TTL presigned GET (a bearer capability; `O-15`). |
-| `shelf upload <file> --bucket --key [--max-bytes] [--json]` | The bar: validate → presign POST (PUT on R2) → upload → HEAD re-validate size/integrity. Random key if `--key` omitted (`O-02`/`O-03`). |
+| `shelf upload <file> --bucket --key [--max-bytes] [--json]` | The bar: validate → presign POST (PUT on R2) → upload → HEAD re-validate size (no checksum). Random key if `--key` omitted (`O-02`/`O-03`). |
 | `shelf get <key> --bucket [--out] [--json]` | Fetch via signed URL (the round-trip's read side). |
 | `shelf validate <file> [--allow --max-bytes --max-pixels --max-ratio] [--json]` | Magic-byte sniff + resource-consumption caps; refuses SVG-from-untrusted (`O-10`/`O-13`/`S15`). |
 | `shelf lifecycle set --bucket [--abort-after-days 7] [--json]` | Set the abort-incomplete-multipart day-one rule (`O-17`/`S11`). It reads the bucket's current rules first and keeps every other rule; if it cannot read them, it fails and changes nothing. |
@@ -97,7 +97,7 @@ output. Every command traces to a brain node.
 | `shelf cost estimate --egress-gb --storage-gb [--provider r2\|s3] [--json]` | Egress-first bill estimate + the R2-vs-S3 flip-math (`O-01`/`O-28`). |
 | `shelf backend pick --workload <hot-public\|write-heavy\|cold\|event-driven\|compliance> [--json]` | Per-workload recommendation + the flip-condition (`O-05`/`O-06`/`S3`). |
 | `shelf migrate plan --from --to [--json]` | rclone migration plan that copies and never deletes; budgets the one-time exit egress (`O-24`/`S18`/`P-27`). |
-| `shelf scan setup --bucket --platform <aws\|other> [--json]` | Scaffold the incoming→scan→clean/quarantine lifecycle (`O-18`/`O-19`/`S14`). |
+| `shelf scan setup --bucket --platform <aws\|other> [--json]` | Print a plan for the incoming→scan→clean/quarantine lifecycle; it sets up nothing (`O-18`/`O-19`/`S14`). |
 | `shelf serve-config --bucket [--json]` | Emit safe-serve headers (forced type + attachment + nosniff) + two-tier CDN cache policy (`O-11`/`O-20`/`S12`). |
 | `shelf cors check --bucket [--json]` | Read the bucket's CORS rules (R2 has none by default — `O-22`/`S9`) and print a `curl` line for the OPTIONS preflight. It sends no preflight itself, so run that line before you call browser uploads tested. |
 | `shelf brain <query> [--json]` | BM25 over `brain/` (the queryable expertise layer). |
@@ -121,7 +121,7 @@ the same way: `npx -y -p github:naman10parikh/shelf shelf --help`. From a clone,
 `pnpm build`, `SHELF_MCP_HTTP=1 node dist/mcp/server.js` serves the same tools at `http://127.0.0.1:8790/mcp`
 (`SHELF_MCP_PORT` changes the port). It has no sign-in, so keep it on your own machine. Most tools run offline at no cost; the live
 round-trip tools read `S3_ENDPOINT` (any S3-compatible target, MinIO included) or `R2_ACCOUNT_ID`,
-`R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` from the environment.
+`R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, or else `AWS_*` (real S3), from the environment.
 
 ## Default stack
 
@@ -139,10 +139,10 @@ dogma**. Alts are documented in `brain/TOOL-MATRIX.md` but NOT wired unless a go
 - **Rate-limit / hot-path KV cache → echo.** shelf uses immutable keys + CDN cache *for delivery*; the
   request-rate-limiter and hot-path cache are echo's.
 - **Session/identity ("is this user allowed") → badge.** shelf mints the signed-URL *capability* and
-  scopes the *signing principal* (`O-15`); badge authenticates the user → shelf 302s to a short-TTL URL.
+  scopes the *signing principal* (`O-15`); badge authenticates the user → the app 302s to a short-TTL URL that shelf mints.
 - **Product billing → penny; earning loops → helios.** `shelf cost` reports *storage* cost (egress-first);
   it does not charge customers or fund compute.
-- **The upload UI (web/mobile) → pixel/pebble.** shelf provides the presign endpoint + upload-client
+- **The upload UI (web/mobile) → pixel/pebble.** shelf gives upload URLs (CLI/MCP, no web endpoint) + upload-client
   guidance (`O-26`); the UI shell is theirs.
 - **Generic CI/deploy → rocket; LLM cost/token tracing → agentmoney.** shelf ships its own red-blocking
   acceptance CI and logs its own run telemetry; it holds no LLM-token metric.
@@ -165,7 +165,7 @@ heading `JTBD 3` in `brain/EXPERTISE-MAP.md`) · `S*` scenarios · `P-*` pitfall
 - `brain/KNOWN-PITFALLS.md` — version-specific gotchas (`P-01..P-42`): trap → when → detect → avoid.
 - `brain/OPINIONS.md` — the taste layer (`O-01..O-28`): stance → why → source.
 - `brain/GAPS-AND-DISPUTES.md` — open debates + the drift-watch list.
-- `brain/TOOL-MATRIX.md` — default-vs-alt tool roster + the `V-*` drift entries + §9 secrets.
+- `brain/TOOL-MATRIX.md` — default-vs-alt tool roster + §9 secrets.
 
 ## Commit convention
 
